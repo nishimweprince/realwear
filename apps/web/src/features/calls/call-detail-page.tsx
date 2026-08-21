@@ -1,8 +1,9 @@
 import { useQuery } from "@tanstack/react-query";
-import { ArrowLeft, Cloud, Users } from "lucide-react";
+import { ArrowLeft, Cloud, PhoneIncoming, Users } from "lucide-react";
 import { Link, useParams } from "react-router-dom";
 import { api } from "../../api/client";
 import type { Call, CallAsset, CallParticipant } from "../../api/types";
+import { Can } from "../../components/permissions/can";
 import { ErrorState, LoadingState } from "../../components/state/state-panel";
 import { Badge } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
@@ -14,6 +15,8 @@ export function CallDetailPage() {
   const call = useQuery({
     queryKey: ["call", id],
     queryFn: async () => (await api.get<Call>("/calls/" + id)).data,
+    refetchInterval: (query) =>
+      query.state.data?.status === "ringing" ? 4_000 : false,
   });
   const participants = useQuery({
     queryKey: ["call-participants", id],
@@ -55,7 +58,18 @@ export function CallDetailPage() {
           </h1>
           <p className="mt-2 text-xs text-[#667987]">{call.data.id}</p>
         </div>
-        <Badge>{call.data.status}</Badge>
+        <div className="flex items-center gap-3">
+          <Badge>{call.data.status}</Badge>
+          {call.data.status === "ringing" && (
+            <Can permission="call.join">
+              <Button asChild size="sm">
+                <Link to={`/calls/${call.data.id}/live`}>
+                  <PhoneIncoming size={15} /> Join
+                </Link>
+              </Button>
+            </Can>
+          )}
+        </div>
       </header>
       <section className="panel overflow-hidden">
         <div className="panel-label">Session facts</div>

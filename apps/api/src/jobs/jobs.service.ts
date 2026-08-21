@@ -36,6 +36,7 @@ export class JobsService {
   private readonly chunkSize: number;
   private readonly maxAttempts: number;
   private readonly deviceOfflineAfterMs: number;
+  private readonly stuckRecordingAfterMs = 15 * 60_000;
 
   constructor(
     private readonly dataSource: DataSource,
@@ -114,6 +115,32 @@ export class JobsService {
     }
     await this.controls.lapseExpired();
     return { staleSessions: stale.length, devicesMarkedOffline };
+  }
+
+  /**
+   * Egress can crash (e.g. headless Chrome running out of /dev/shm) after
+   * emitting egress_started but before ever emitting egress_ended, leaving a
+   * job stuck in Starting/Recording forever with no error surfaced anywhere.
+   * Anything untouched this long is treated as failed rather than left as a
+   * silent, permanently "pending" placeholder in the asset gallery.
+   */
+  async sweepStuckRecordingJobs(now = new Date()) {
+    const threshold = new Date(now.getTime() - this.stuckRecordingAfterMs);
+    const stuck = await this.jobs.find({
+      where: {
+        status: In([RecordingJobStatus.Starting, RecordingJobStatus.Recording]),
+        updatedAt: LessThanOrEqual(threshold),
+      },
+      relations: { asset: true },
+    });
+    for (const job of stuck) {
+      await this.markFailure(
+        { job, asset: job.asset },
+        new Error('Recording never finished — the egress process stalled'),
+        true,
+      );
+    }
+    return { failed: stuck.length };
   }
 
   async processDueRecordingJobs(limit = 5) {

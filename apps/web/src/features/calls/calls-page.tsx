@@ -5,6 +5,7 @@ import {
   Eye,
   Headphones,
   Image,
+  PhoneIncoming,
   Plus,
   Radio,
   ShieldCheck,
@@ -108,16 +109,27 @@ export function CallsPage() {
         enableSorting: false,
         enableHiding: false,
         cell: ({ row }) => (
-          <Button
-            asChild
-            size="icon"
-            variant="quiet"
-            aria-label="View call detail"
-          >
-            <Link to={"/calls/" + row.original.id}>
-              <Eye size={16} />
-            </Link>
-          </Button>
+          <div className="flex justify-end gap-1">
+            {row.original.status === "ringing" && (
+              <Can permission="call.join">
+                <Button asChild size="sm">
+                  <Link to={`/calls/${row.original.id}/live`}>
+                    <PhoneIncoming size={14} /> Join
+                  </Link>
+                </Button>
+              </Can>
+            )}
+            <Button
+              asChild
+              size="icon"
+              variant="quiet"
+              aria-label="View call detail"
+            >
+              <Link to={"/calls/" + row.original.id}>
+                <Eye size={16} />
+              </Link>
+            </Button>
+          </div>
         ),
       },
     ],
@@ -248,6 +260,12 @@ function StartConsultationDialog({ onStarted }: { onStarted: () => void }) {
   // disabled with an explanation instead of being hidden outright.
   const eligibleUsers = (users.data?.data ?? []).filter(
     (user) => user.id !== sessionUser?.id,
+  );
+  // A contact with no paired device can never actually be reached — ringing
+  // only ever targets devices/users, never a bare contact — so it's excluded
+  // outright rather than shown as an unusable dead end.
+  const contactsWithDevices = (contacts.data?.data ?? []).filter(
+    (contact) => (contact.deviceCount ?? 0) > 0,
   );
   const create = useMutation({
     mutationFn: async () =>
@@ -491,8 +509,14 @@ function StartConsultationDialog({ onStarted }: { onStarted: () => void }) {
                   </button>
                 );
               })
+            ) : targetCategory === "contacts" &&
+              contactsWithDevices.length === 0 ? (
+              <p className="p-4 text-[12px] text-[#667987]">
+                No contacts with a registered device yet. A contact needs at
+                least one device before it can be reached in a consultation.
+              </p>
             ) : targetCategory === "contacts" ? (
-              (contacts.data?.data ?? []).map((contact) => (
+              contactsWithDevices.map((contact) => (
                 <TargetRow
                   key={contact.id}
                   selected={form.invitedContactIds.includes(contact.id)}
