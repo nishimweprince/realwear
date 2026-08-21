@@ -1235,6 +1235,15 @@ export class CallsService {
         role: isHost ? ParticipantRole.Host : ParticipantRole.Participant,
       });
     }
+    // LiveKit sends this when a participant's WebRTC/ICE negotiation itself
+    // failed to establish — distinct from a normal join/leave. Recorded on
+    // the call so applyRoomFinished can report a specific, actionable
+    // endReason instead of the generic "room timed out" one, since this
+    // almost always means a network path (not the app) is the problem.
+    if (event.type === 'participant_connection_aborted') {
+      call.context = { ...call.context, mediaConnectionAborted: true };
+      await manager.getRepository(Call).save(call);
+    }
     if (
       event.type !== 'participant_joined' &&
       call.status === CallStatus.Active
@@ -1271,7 +1280,10 @@ export class CallsService {
       this.stateMachine.assertTransition(call.status, target);
       call.status = target;
       call.endedAt = occurredAt;
-      call.endReason = 'media_room_finished';
+      call.endReason =
+        target === CallStatus.Failed && call.context?.mediaConnectionAborted
+          ? 'media_connection_aborted'
+          : 'media_room_finished';
       await manager.getRepository(Call).save(call);
     }
     await manager.getRepository(CallParticipant).update(
