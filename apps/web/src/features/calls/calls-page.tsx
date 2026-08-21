@@ -242,8 +242,12 @@ function StartConsultationDialog({ onStarted }: { onStarted: () => void }) {
     Record<string, ContactGroup>
   >({});
   const canRecord = (sessionUser?.permissions ?? []).includes("call.record");
+  // Every other organization member is listed, not just active ones, so an
+  // admin can see who exists. Only active users can actually be invited — the
+  // backend rejects invited/disabled ones — so those rows are shown but
+  // disabled with an explanation instead of being hidden outright.
   const eligibleUsers = (users.data?.data ?? []).filter(
-    (user) => user.status === "active" && user.id !== sessionUser?.id,
+    (user) => user.id !== sessionUser?.id,
   );
   const create = useMutation({
     mutationFn: async () =>
@@ -438,19 +442,32 @@ function StartConsultationDialog({ onStarted }: { onStarted: () => void }) {
               </p>
             ) : targetCategory === "users" && eligibleUsers.length === 0 ? (
               <p className="p-4 text-[12px] text-[#667987]">
-                No other active users are available. Activate a teammate before
-                starting a consultation.
+                No other users exist in this organization yet.
               </p>
             ) : targetCategory === "users" ? (
               eligibleUsers.map((user) => {
                 const selected = form.invitedUserIds.includes(user.id);
+                const selectable = user.status === "active";
                 return (
                   <button
                     key={user.id}
                     type="button"
                     aria-pressed={selected}
+                    disabled={!selectable}
+                    title={
+                      selectable
+                        ? undefined
+                        : user.status === "invited"
+                          ? "Pending invitation acceptance — cannot be invited yet"
+                          : "Disabled — cannot be invited"
+                    }
                     onClick={() => toggleInvite(user.id)}
-                    className="flex w-full cursor-pointer items-center gap-3 border-b border-[#e1e8ed] px-3 py-2.5 text-left last:border-0 hover:bg-[#f6f9fb]"
+                    className={cn(
+                      "flex w-full items-center gap-3 border-b border-[#e1e8ed] px-3 py-2.5 text-left last:border-0",
+                      selectable
+                        ? "cursor-pointer hover:bg-[#f6f9fb]"
+                        : "cursor-not-allowed opacity-50",
+                    )}
                   >
                     <span
                       className={cn(
@@ -468,6 +485,7 @@ function StartConsultationDialog({ onStarted }: { onStarted: () => void }) {
                       </span>
                       <span className="block truncate text-[11px] text-[#667987]">
                         {user.email}
+                        {!selectable && ` · ${user.status}`}
                       </span>
                     </span>
                   </button>

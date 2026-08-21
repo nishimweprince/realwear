@@ -63,6 +63,11 @@ const DevicesPage = lazy(() =>
     default: module.DevicesPage,
   })),
 );
+const RegisterDevicePage = lazy(() =>
+  import("../features/devices/register-device-page").then((module) => ({
+    default: module.RegisterDevicePage,
+  })),
+);
 const CallsPage = lazy(() =>
   import("../features/calls/calls-page").then((module) => ({
     default: module.CallsPage,
@@ -145,6 +150,14 @@ export const router = createBrowserRouter([
         element: (
           <PermissionRoute permission="device.read">
             <DevicesPage />
+          </PermissionRoute>
+        ),
+      },
+      {
+        path: "devices/register",
+        element: (
+          <PermissionRoute permission="device.create">
+            <RegisterDevicePage />
           </PermissionRoute>
         ),
       },

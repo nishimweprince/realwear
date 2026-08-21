@@ -15,6 +15,7 @@ import {
 import { QRCodeSVG } from "qrcode.react";
 import { useEffect, useMemo, useState } from "react";
 import { FormProvider, useForm } from "react-hook-form";
+import { Link } from "react-router-dom";
 import { z } from "zod";
 import { api, apiErrorMessage } from "../../api/client";
 import { usePageQuery } from "../../api/queries";
@@ -54,7 +55,6 @@ export function DevicesPage() {
   const [state, setState] = useTableState("label:asc");
   const [status, setStatus] = useState("");
   const [editing, setEditing] = useState<Device | null>(null);
-  const [open, setOpen] = useState(false);
   const [provisioning, setProvisioning] = useState<{
     device: Device;
     invitation: EnrollmentInvitation;
@@ -193,10 +193,7 @@ export function DevicesPage() {
                 size="icon"
                 variant="quiet"
                 aria-label={"Edit " + row.original.label}
-                onClick={() => {
-                  setEditing(row.original);
-                  setOpen(true);
-                }}
+                onClick={() => setEditing(row.original)}
               >
                 <Pencil size={16} />
               </Button>
@@ -232,14 +229,11 @@ export function DevicesPage() {
         description="Register hands-free field hardware and web endpoints against the contact responsible for each device."
         actions={
           <Can permission="device.create">
-            <Button
-              onClick={() => {
-                setEditing(null);
-                setOpen(true);
-              }}
-            >
-              <Plus size={16} />
-              Register device
+            <Button asChild>
+              <Link to="/devices/register">
+                <Plus size={16} />
+                Register device
+              </Link>
             </Button>
           </Can>
         }
@@ -274,16 +268,21 @@ export function DevicesPage() {
           </div>
         }
       />
-      <Dialog open={open} onOpenChange={setOpen}>
-        <DeviceDialog
-          device={editing}
-          contacts={contacts.data ?? []}
-          onSaved={() => {
-            setOpen(false);
-            void queryClient.invalidateQueries({ queryKey: ["devices"] });
-            void queryClient.invalidateQueries({ queryKey: ["readiness"] });
-          }}
-        />
+      <Dialog
+        open={Boolean(editing)}
+        onOpenChange={(next) => !next && setEditing(null)}
+      >
+        {editing && (
+          <DeviceDialog
+            device={editing}
+            contacts={contacts.data ?? []}
+            onSaved={() => {
+              setEditing(null);
+              void queryClient.invalidateQueries({ queryKey: ["devices"] });
+              void queryClient.invalidateQueries({ queryKey: ["readiness"] });
+            }}
+          />
+        )}
       </Dialog>
       <Dialog
         open={Boolean(provisioning)}
@@ -464,31 +463,29 @@ function DeviceDialog({
   contacts,
   onSaved,
 }: {
-  device: Device | null;
+  device: Device;
   contacts: Contact[];
   onSaved: () => void;
 }) {
   const methods = useForm<DeviceForm>({
     resolver: zodResolver(deviceSchema),
     values: {
-      contactId: device?.contactId ?? contacts[0]?.id ?? "",
-      label: device?.label ?? "",
-      type: device?.type ?? "realwear",
-      identifier: device?.identifier ?? "",
+      contactId: device.contactId,
+      label: device.label,
+      type: device.type,
+      identifier: device.identifier,
     },
   });
   const save = useMutation({
     mutationFn: (values: DeviceForm) =>
-      device
-        ? api.patch("/devices/" + device.id, values)
-        : api.post("/devices", values),
+      api.patch("/devices/" + device.id, values),
     onSuccess: onSaved,
     onError: (error) =>
       methods.setError("root", { message: apiErrorMessage(error) }),
   });
   return (
     <DialogContent
-      title={device ? "Edit device" : "Register device"}
+      title="Edit device"
       description="Identifiers must be unique within this organization."
     >
       <FormProvider {...methods}>

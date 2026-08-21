@@ -808,6 +808,41 @@ describe('Consultation platform vertical slice (e2e)', () => {
       .expect(403);
   });
 
+  it('accepts LiveKit webhooks sent with their real application/webhook+json content type', async () => {
+    const created = await authenticated(operator)
+      .post('/api/v1/calls')
+      .send({
+        mode: 'audio',
+        recordingMode: 'off',
+        consentAcknowledged: true,
+        invitedUserIds: [northstar.id],
+      })
+      .expect(201);
+    const roomName = created.body.call.roomName as string;
+
+    // LiveKit's real webhook deliveries use this content type, not
+    // application/json. Nest's default JSON parser does not recognize it and
+    // never populates req.rawBody for it, so every production webhook was
+    // rejected with 400 until this content type was handled explicitly.
+    await request(app.getHttpServer())
+      .post('/api/v1/media/webhooks')
+      .set('Authorization', 'Bearer fake-media-webhook')
+      .type('application/webhook+json')
+      .send(
+        JSON.stringify({
+          eventId: 'event-real-content-type',
+          type: 'participant_joined',
+          roomName,
+          occurredAt: new Date().toISOString(),
+          participant: {
+            identity: `user:${operator.id}`,
+            sid: 'PA_content_type_session',
+          },
+        }),
+      )
+      .expect(200);
+  });
+
   it('resends and revokes invitations without exposing action credentials', async () => {
     const roles = await authenticated(northstar)
       .get('/api/v1/roles')
