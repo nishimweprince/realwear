@@ -53,6 +53,11 @@ const AuditPage = lazy(() =>
     default: module.AuditPage,
   })),
 );
+const AuditDetailPage = lazy(() =>
+  import("../features/audit/audit-detail-page").then((module) => ({
+    default: module.AuditDetailPage,
+  })),
+);
 const SettingsPage = lazy(() =>
   import("../features/settings/settings-page").then((module) => ({
     default: module.SettingsPage,
@@ -127,6 +132,14 @@ export const router = createBrowserRouter([
         element: (
           <PermissionRoute permission="audit.read">
             <AuditPage />
+          </PermissionRoute>
+        ),
+      },
+      {
+        path: "audit/:id",
+        element: (
+          <PermissionRoute permission="audit.read">
+            <AuditDetailPage />
           </PermissionRoute>
         ),
       },

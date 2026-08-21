@@ -18,6 +18,7 @@ import { useMemo, useState, type ReactNode } from "react";
 import type { PageMeta } from "../../api/types";
 import { EmptyState, ErrorState, LoadingState } from "../state/state-panel";
 import { Button } from "../ui/button";
+import { Select } from "../ui/select";
 
 export interface DataTableState {
   page: number;
@@ -82,12 +83,12 @@ export function DataTable<T>({
 
   return (
     <section className="panel overflow-hidden">
-      <div className="flex flex-col gap-3 border-b border-[#d9e0e8] p-3 sm:flex-row sm:items-center">
+      <div className="flex flex-col gap-3 border-b border-[#d7e1e8] p-3 sm:flex-row sm:items-center">
         <label className="relative min-w-0 flex-1 sm:max-w-sm">
           <span className="sr-only">{searchPlaceholder}</span>
           <Search
             size={16}
-            className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[#66748c]"
+            className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[#667987]"
           />
           <input
             type="search"
@@ -96,7 +97,7 @@ export function DataTable<T>({
               onStateChange({ ...state, search: event.target.value, page: 1 })
             }
             placeholder={searchPlaceholder}
-            className="h-9 w-full rounded-md border border-[#b9c5d1] bg-white pl-9 pr-3 text-sm placeholder:text-[#8490a3]"
+            className="h-9 w-full rounded-md border border-[#b8c8d3] bg-white pl-9 pr-3 text-[13px] placeholder:text-[#7d8e9a] focus:border-[#3f7ca6] focus:outline-none"
           />
         </label>
         <div className="flex items-center gap-2 sm:ml-auto">
@@ -112,7 +113,7 @@ export function DataTable<T>({
             <DropdownMenu.Portal>
               <DropdownMenu.Content
                 align="end"
-                className="z-50 min-w-48 rounded-md border border-[#c9d4df] bg-white p-1 shadow-lg"
+                className="z-50 min-w-48 rounded-md border border-[#c7d5de] bg-white p-1 shadow-[0_12px_32px_rgba(23,59,87,.14)]"
               >
                 {table
                   .getAllLeafColumns()
@@ -124,9 +125,11 @@ export function DataTable<T>({
                       onCheckedChange={(value) =>
                         column.toggleVisibility(Boolean(value))
                       }
-                      className="cursor-pointer rounded px-3 py-2 text-sm capitalize outline-none hover:bg-[#eaf0f5]"
+                      className="cursor-pointer rounded px-3 py-2 text-[13px] capitalize outline-none hover:bg-[#eaf2f7]"
                     >
-                      {column.id.replace(/([A-Z])/g, " $1")}
+                      {column.columnDef.header
+                        ?.toString()
+                        .replace(/([A-Z])/g, " $1")}
                     </DropdownMenu.CheckboxItem>
                   ))}
               </DropdownMenu.Content>
@@ -143,19 +146,19 @@ export function DataTable<T>({
         <EmptyState title={emptyTitle} description={emptyDescription} />
       ) : (
         <div className="overflow-x-auto">
-          <table className="w-full border-collapse text-left text-sm">
-            <thead className="bg-[#f4f7fa] text-[#44526b]">
+          <table className="w-full border-collapse text-left text-[13px]">
+            <thead className="bg-[#f6f9fb] text-[#435d70]">
               {table.getHeaderGroups().map((group) => (
                 <tr key={group.id}>
                   {group.headers.map((header) => (
                     <th
                       key={header.id}
                       scope="col"
-                      className="equipment-label whitespace-nowrap border-b border-[#d9e0e8] px-4 py-3"
+                      className="equipment-label whitespace-nowrap border-b border-[#d7e1e8] px-4 py-3"
                     >
                       {header.isPlaceholder ? null : header.column.getCanSort() ? (
                         <button
-                          className="flex items-center gap-1 text-left hover:text-[#14213d]"
+                          className="flex cursor-pointer items-center gap-1 text-left hover:text-[#173b57]"
                           onClick={header.column.getToggleSortingHandler()}
                         >
                           {flexRender(
@@ -181,9 +184,9 @@ export function DataTable<T>({
                 </tr>
               ))}
             </thead>
-            <tbody className="divide-y divide-[#e2e8ee]">
+            <tbody className="divide-y divide-[#e1e8ed]">
               {table.getRowModel().rows.map((row) => (
-                <tr key={row.id} className="bg-white hover:bg-[#f8fafc]">
+                <tr key={row.id} className="bg-white hover:bg-[#f7fafb]">
                   {row.getVisibleCells().map((cell) => (
                     <td key={cell.id} className="px-4 py-3 align-middle">
                       {flexRender(
@@ -199,31 +202,30 @@ export function DataTable<T>({
         </div>
       )}
 
-      <footer className="flex flex-col gap-3 border-t border-[#d9e0e8] bg-[#f8fafc] px-4 py-3 text-sm text-[#66748c] sm:flex-row sm:items-center sm:justify-between">
+      <footer className="flex flex-col gap-3 border-t border-[#d7e1e8] bg-[#f9fbfc] px-4 py-3 text-[13px] text-[#667987] sm:flex-row sm:items-center sm:justify-between">
         <span>
           {meta?.total ?? 0} {(meta?.total ?? 0) === 1 ? "record" : "records"}
         </span>
         <div className="flex items-center gap-2">
-          <label className="flex items-center gap-2">
+          <div className="flex items-center gap-2">
             <span>Rows</span>
-            <select
-              value={state.pageSize}
-              onChange={(event) =>
+            <Select
+              value={String(state.pageSize)}
+              ariaLabel="Rows per page"
+              onValueChange={(value) =>
                 onStateChange({
                   ...state,
                   page: 1,
-                  pageSize: Number(event.target.value),
+                  pageSize: Number(value),
                 })
               }
-              className="h-8 rounded border border-[#b9c5d1] bg-white px-2"
-            >
-              {[10, 20, 50].map((value) => (
-                <option key={value} value={value}>
-                  {value}
-                </option>
-              ))}
-            </select>
-          </label>
+              options={[10, 20, 50].map((value) => ({
+                value: String(value),
+                label: String(value),
+              }))}
+              className="h-8 w-[68px] px-2"
+            />
+          </div>
           <span className="mono text-xs">
             {meta?.page ?? 1} / {Math.max(meta?.pageCount ?? 1, 1)}
           </span>

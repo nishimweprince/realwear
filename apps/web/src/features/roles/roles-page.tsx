@@ -55,7 +55,10 @@ export function RolesPage() {
       api.put("/roles/" + selectedRole!.id + "/permissions", {
         permissionIds: selectedPermissions,
       }),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["roles"] }),
+    onSuccess: async () => {
+      setPermissionDraft(null);
+      await queryClient.invalidateQueries({ queryKey: ["roles"] });
+    },
   });
   const remove = useMutation({
     mutationFn: (id: string) => api.delete("/roles/" + id),
@@ -108,38 +111,40 @@ export function RolesPage() {
           />
         </div>
       ) : (
-        <div className="grid gap-6 xl:grid-cols-[300px_minmax(0,1fr)]">
+        <div className="grid items-start gap-4 xl:grid-cols-[240px_minmax(0,1fr)]">
           <section className="panel h-fit overflow-hidden">
             <div className="panel-label">Role catalog</div>
-            <div className="divide-y divide-[#e2e8ee]">
+            <div className="space-y-1.5 p-2">
               {roles.data.map((role) => (
                 <button
                   key={role.id}
+                  type="button"
+                  aria-pressed={selectedRole?.id === role.id}
                   onClick={() => {
                     setSelectedId(role.id);
                     setPermissionDraft(null);
                   }}
                   className={cn(
-                    "flex w-full items-start gap-3 border-l-4 px-4 py-4 text-left",
+                    "flex w-full cursor-pointer items-start gap-2.5 rounded-md border px-3 py-3 text-left transition-colors",
                     selectedRole?.id === role.id
-                      ? "border-[#2764d7] bg-[#eef3fc]"
-                      : "border-transparent bg-white hover:bg-[#f4f7fa]",
+                      ? "border-[#9ebdd0] bg-[#edf4f8]"
+                      : "border-transparent bg-white hover:border-[#d7e1e8] hover:bg-[#f6f9fb]",
                   )}
                 >
                   <Shield
-                    size={18}
-                    className="mt-0.5 shrink-0 text-[#66748c]"
+                    size={16}
+                    className="mt-0.5 shrink-0 text-[#667987]"
                   />
                   <span className="min-w-0">
-                    <span className="flex items-center gap-2 font-semibold">
+                    <span className="flex items-center gap-2 text-[13px] font-normal text-[#173b57]">
                       {role.name}
                       {role.isSystem && (
-                        <span className="equipment-label text-[9px] text-[#66748c]">
+                        <span className="equipment-label text-[9px] text-[#667987]">
                           Starter
                         </span>
                       )}
                     </span>
-                    <span className="mt-1 block text-xs leading-5 text-[#66748c]">
+                    <span className="mt-0.5 block text-[11px] leading-4 text-[#667987]">
                       {role.permissions.length} permissions
                     </span>
                   </span>
@@ -150,15 +155,15 @@ export function RolesPage() {
 
           {selectedRole && (
             <section className="panel overflow-hidden">
-              <div className="flex flex-col justify-between gap-4 border-b border-[#d9e0e8] p-5 sm:flex-row sm:items-start">
+              <div className="flex flex-col justify-between gap-4 border-b border-[#d7e1e8] p-4 sm:flex-row sm:items-start">
                 <div>
-                  <div className="equipment-label text-[#66748c]">
+                  <div className="equipment-label text-[#667987]">
                     Permission matrix
                   </div>
-                  <h2 className="mt-2 font-display text-2xl font-semibold">
+                  <h2 className="mt-2 font-display text-xl font-medium text-[#173b57]">
                     {selectedRole.name}
                   </h2>
-                  <p className="mt-1 max-w-xl text-sm text-[#66748c]">
+                  <p className="mt-1 max-w-xl text-[13px] text-[#667987]">
                     {selectedRole.description || "No role description"}
                   </p>
                 </div>
@@ -196,13 +201,16 @@ export function RolesPage() {
                   )}
                 </div>
               </div>
-              <div className="grid gap-px bg-[#d9e0e8] sm:grid-cols-2 2xl:grid-cols-3">
+              <div className="grid items-start gap-3 bg-[#f6f9fb] p-3 sm:grid-cols-2 2xl:grid-cols-3">
                 {Object.entries(grouped).map(([resource, entries]) => (
-                  <fieldset key={resource} className="bg-white p-4">
-                    <legend className="font-display text-lg font-semibold capitalize">
+                  <section
+                    key={resource}
+                    className="rounded-md border border-[#d7e1e8] bg-white p-3"
+                  >
+                    <h3 className="font-display text-base font-medium capitalize text-[#173b57]">
                       {resource.replace(/([A-Z])/g, " $1")}
-                    </legend>
-                    <div className="mt-3 space-y-2">
+                    </h3>
+                    <div className="mt-2 space-y-1.5">
                       {entries.map((permission) => {
                         const checked = selectedPermissions.includes(
                           permission.id,
@@ -211,18 +219,18 @@ export function RolesPage() {
                           <label
                             key={permission.id}
                             className={cn(
-                              "flex cursor-pointer items-start gap-3 rounded-md border p-3",
+                              "grid cursor-pointer grid-cols-[16px_minmax(0,1fr)] items-start gap-2.5 rounded-md border p-2.5",
                               checked
-                                ? "border-[#abc2e9] bg-[#f1f5fc]"
-                                : "border-[#d9e0e8] hover:bg-[#f8fafc]",
+                                ? "border-[#a9c5d6] bg-[#edf4f8]"
+                                : "border-[#d7e1e8] hover:bg-[#f7fafb]",
                             )}
                           >
                             <span
                               className={cn(
                                 "mt-0.5 grid size-4 shrink-0 place-items-center rounded-sm border",
                                 checked
-                                  ? "border-[#2764d7] bg-[#2764d7] text-white"
-                                  : "border-[#9ba8b9] bg-white",
+                                  ? "border-[#3f7ca6] bg-[#3f7ca6] text-white"
+                                  : "border-[#91a5b2] bg-white",
                               )}
                             >
                               {checked && <Check size={12} />}
@@ -243,10 +251,10 @@ export function RolesPage() {
                               }
                             />
                             <span>
-                              <span className="block text-sm font-semibold capitalize">
+                              <span className="block text-[13px] font-normal capitalize text-[#173b57]">
                                 {permission.action}
                               </span>
-                              <span className="mono mt-0.5 block text-[10px] text-[#66748c]">
+                              <span className="mono mt-0.5 block truncate text-[10px] text-[#667987]">
                                 {permission.key}
                               </span>
                             </span>
@@ -254,12 +262,12 @@ export function RolesPage() {
                         );
                       })}
                     </div>
-                  </fieldset>
+                  </section>
                 ))}
               </div>
               <Can permission="role.update">
-                <div className="flex items-center justify-between gap-4 border-t border-[#d9e0e8] bg-[#f8fafc] p-4">
-                  <span className="text-sm text-[#66748c]">
+                <div className="flex items-center justify-between gap-4 border-t border-[#d7e1e8] bg-[#f9fbfc] p-4">
+                  <span className="text-[13px] text-[#667987]">
                     {selectedPermissions.length} permissions selected
                   </span>
                   <Button
@@ -320,7 +328,7 @@ function RoleDialog({
           <TextField<RoleForm> name="name" label="Role name" />
           <TextareaField<RoleForm> name="description" label="Description" />
           <FormError message={methods.formState.errors.root?.message} />
-          <div className="flex justify-end border-t border-[#d9e0e8] pt-4">
+          <div className="flex justify-end border-t border-[#d7e1e8] pt-4">
             <Button type="submit" disabled={save.isPending}>
               {save.isPending ? "Saving…" : "Save role"}
             </Button>

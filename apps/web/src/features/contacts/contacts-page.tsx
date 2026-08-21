@@ -45,8 +45,8 @@ export function ContactsPage() {
         header: "Contact",
         cell: ({ row }) => (
           <div>
-            <div className="font-semibold">{row.original.displayName}</div>
-            <div className="mt-0.5 text-xs text-[#66748c]">
+            <div className="font-medium">{row.original.displayName}</div>
+            <div className="mt-0.5 text-xs text-[#667987]">
               {row.original.email || "No email recorded"}
             </div>
           </div>
@@ -63,7 +63,7 @@ export function ContactsPage() {
         accessorKey: "externalRef",
         header: "External ref",
         cell: ({ getValue }) => (
-          <span className="mono text-xs text-[#44526b]">
+          <span className="mono text-xs text-[#435d70]">
             {getValue<string | null>() || "—"}
           </span>
         ),
@@ -219,7 +219,7 @@ function ContactDialog({
             description="Optional identifier used by your field operation."
           />
           <FormError message={methods.formState.errors.root?.message} />
-          <div className="flex justify-end border-t border-[#d9e0e8] pt-4">
+          <div className="flex justify-end border-t border-[#d7e1e8] pt-4">
             <Button type="submit" disabled={save.isPending}>
               {save.isPending ? "Saving…" : "Save contact"}
             </Button>

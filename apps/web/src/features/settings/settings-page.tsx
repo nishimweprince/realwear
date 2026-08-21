@@ -59,35 +59,35 @@ export function SettingsPage() {
           <aside className="space-y-4">
             <section className="panel p-5">
               <div className="flex items-center gap-3">
-                <div className="grid size-10 place-items-center rounded-md border border-[#c9d4df] bg-[#f4f7fa]">
+                <div className="grid size-10 place-items-center rounded-md border border-[#c7d5de] bg-[#f6f9fb]">
                   <Building2 size={18} />
                 </div>
                 <div>
-                  <p className="equipment-label text-[#66748c]">
+                  <p className="equipment-label text-[#667987]">
                     Workspace slug
                   </p>
-                  <p className="mono mt-1 text-sm font-semibold">
+                  <p className="mono mt-1 text-[13px] font-normal">
                     {organization.data.slug}
                   </p>
                 </div>
               </div>
-              <p className="mt-4 text-sm leading-6 text-[#66748c]">
+              <p className="mt-4 text-sm leading-6 text-[#667987]">
                 The slug is used during sign-in and remains fixed in Phase 1.
               </p>
             </section>
             <section className="panel p-5">
               <div className="flex items-center gap-3">
-                <Cloud size={20} className="text-[#3b9fb8]" />
-                <h2 className="font-display text-xl font-semibold">
+                <Cloud size={20} className="text-[#4f8795]" />
+                <h2 className="font-display text-lg font-medium">
                   Cloudinary boundary
                 </h2>
               </div>
-              <p className="mt-3 text-sm leading-6 text-[#66748c]">
+              <p className="mt-3 text-sm leading-6 text-[#667987]">
                 Future screenshots and recordings use authenticated Cloudinary
                 assets. The browser never receives the API secret or a durable
                 unsigned delivery URL.
               </p>
-              <div className="mt-4 flex items-center gap-2 rounded-md border border-[#d9e0e8] bg-[#f4f7fa] p-3 text-xs font-semibold text-[#44526b]">
+              <div className="mt-4 flex items-center gap-2 rounded-md border border-[#d7e1e8] bg-[#f6f9fb] p-3 text-[12px] font-normal text-[#435d70]">
                 <LockKeyhole size={15} />
                 Permission-checked access
               </div>
@@ -161,7 +161,7 @@ function SettingsFormPanel({
             ]}
           />
           <FormError message={methods.formState.errors.root?.message} />
-          <div className="flex justify-end border-t border-[#d9e0e8] pt-4">
+          <div className="flex justify-end border-t border-[#d7e1e8] pt-4">
             <Button type="submit" disabled={save.isPending}>
               {save.isPending ? "Saving…" : "Save changes"}
             </Button>

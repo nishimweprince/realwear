@@ -9,9 +9,9 @@ export function LoadingState({
 }) {
   return (
     <div className="space-y-2 p-4" aria-label={label} aria-busy="true">
-      <div className="h-10 animate-pulse rounded bg-[#eaf0f5]" />
-      <div className="h-10 animate-pulse rounded bg-[#eaf0f5]" />
-      <div className="h-10 animate-pulse rounded bg-[#eaf0f5]" />
+      <div className="h-10 animate-pulse rounded bg-[#eaf2f7]" />
+      <div className="h-10 animate-pulse rounded bg-[#eaf2f7]" />
+      <div className="h-10 animate-pulse rounded bg-[#eaf2f7]" />
     </div>
   );
 }
@@ -28,9 +28,11 @@ export function EmptyState({
   return (
     <div className="grid min-h-56 place-items-center px-5 py-10 text-center">
       <div className="max-w-sm">
-        <Inbox className="mx-auto text-[#66748c]" aria-hidden />
-        <h3 className="mt-3 font-display text-xl font-semibold">{title}</h3>
-        <p className="mt-1 text-sm leading-6 text-[#66748c]">{description}</p>
+        <Inbox className="mx-auto text-[#667987]" aria-hidden />
+        <h3 className="mt-3 font-display text-lg font-medium">{title}</h3>
+        <p className="mt-1 text-[13px] leading-5 text-[#667987]">
+          {description}
+        </p>
         {action && <div className="mt-4">{action}</div>}
       </div>
     </div>
@@ -49,9 +51,11 @@ export function ErrorState({
   return (
     <div className="grid min-h-56 place-items-center px-5 py-10 text-center">
       <div className="max-w-sm">
-        <AlertTriangle className="mx-auto text-[#b23b3b]" aria-hidden />
-        <h3 className="mt-3 font-display text-xl font-semibold">{title}</h3>
-        <p className="mt-1 text-sm leading-6 text-[#66748c]">{description}</p>
+        <AlertTriangle className="mx-auto text-[#a54b4b]" aria-hidden />
+        <h3 className="mt-3 font-display text-lg font-medium">{title}</h3>
+        <p className="mt-1 text-[13px] leading-5 text-[#667987]">
+          {description}
+        </p>
         {onRetry && (
           <Button className="mt-4" variant="secondary" onClick={onRetry}>
             Try again
@@ -66,11 +70,11 @@ export function PermissionDeniedState() {
   return (
     <div className="grid min-h-56 place-items-center px-5 py-10 text-center">
       <div className="max-w-sm">
-        <LockKeyhole className="mx-auto text-[#66748c]" aria-hidden />
-        <h3 className="mt-3 font-display text-xl font-semibold">
+        <LockKeyhole className="mx-auto text-[#667987]" aria-hidden />
+        <h3 className="mt-3 font-display text-lg font-medium">
           This area needs another permission
         </h3>
-        <p className="mt-1 text-sm leading-6 text-[#66748c]">
+        <p className="mt-1 text-[13px] leading-5 text-[#667987]">
           Ask an organization administrator to update your role if you need
           access.
         </p>

@@ -9,6 +9,7 @@ import { useTableState } from "../../components/data-table/use-table-state";
 import { PageHeader } from "../../components/layout/page-header";
 import { Badge } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
+import { Select } from "../../components/ui/select";
 import { formatDate, formatDuration } from "../../lib/utils";
 
 export function CallsPage() {
@@ -27,14 +28,14 @@ export function CallsPage() {
         header: "Consultation",
         cell: ({ row }) => (
           <div className="flex items-start gap-3">
-            <div className="grid size-9 shrink-0 place-items-center rounded-md border border-[#c9d4df] bg-[#f4f7fa] text-[#44526b]">
+            <div className="grid size-9 shrink-0 place-items-center rounded-md border border-[#c7d5de] bg-[#f6f9fb] text-[#435d70]">
               <Video size={16} />
             </div>
             <div>
-              <div className="font-semibold capitalize">
+              <div className="font-medium capitalize">
                 {row.original.mode} consultation
               </div>
-              <div className="mono mt-0.5 text-[11px] text-[#66748c]">
+              <div className="mono mt-0.5 text-[11px] text-[#667987]">
                 {row.original.id.slice(0, 8).toUpperCase()}
               </div>
             </div>
@@ -50,7 +51,7 @@ export function CallsPage() {
         accessorKey: "startedAt",
         header: "Started",
         cell: ({ getValue }) => (
-          <span className="mono text-xs text-[#66748c]">
+          <span className="mono text-xs text-[#667987]">
             {formatDate(getValue<string | null>())}
           </span>
         ),
@@ -117,19 +118,21 @@ export function CallsPage() {
         emptyTitle="No call history"
         emptyDescription="Call records will appear here after communication workflows are enabled."
         toolbar={
-          <label className="flex items-center gap-2 text-xs text-[#66748c]">
+          <div className="flex items-center gap-2 text-[13px] text-[#667987]">
             <span>Status</span>
-            <select
-              value={status}
-              onChange={(event) => setStatus(event.target.value)}
-              className="h-8 rounded border border-[#b9c5d1] bg-white px-2 text-sm text-[#14213d]"
-            >
-              <option value="">All</option>
-              <option value="ended">Ended</option>
-              <option value="failed">Failed</option>
-              <option value="active">Active</option>
-            </select>
-          </label>
+            <Select
+              value={status || "all"}
+              onValueChange={(value) => setStatus(value === "all" ? "" : value)}
+              ariaLabel="Filter calls by status"
+              options={[
+                { value: "all", label: "All" },
+                { value: "ended", label: "Ended" },
+                { value: "failed", label: "Failed" },
+                { value: "active", label: "Active" },
+              ]}
+              className="h-8 w-32"
+            />
+          </div>
         }
       />
     </div>

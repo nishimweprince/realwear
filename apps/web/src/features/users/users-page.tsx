@@ -45,10 +45,10 @@ export function UsersPage() {
         header: "Person",
         cell: ({ row }) => (
           <div>
-            <div className="font-semibold">
+            <div className="font-medium">
               {row.original.firstName} {row.original.lastName}
             </div>
-            <div className="mt-0.5 text-xs text-[#66748c]">
+            <div className="mt-0.5 text-xs text-[#667987]">
               {row.original.email}
             </div>
           </div>
@@ -76,7 +76,7 @@ export function UsersPage() {
         accessorKey: "lastLoginAt",
         header: "Last sign-in",
         cell: ({ getValue }) => (
-          <span className="mono text-xs text-[#66748c]">
+          <span className="mono text-xs text-[#667987]">
             {formatDate(getValue<string | null>())}
           </span>
         ),
@@ -274,7 +274,7 @@ function UserDialog({
             }))}
           />
           <FormError message={methods.formState.errors.root?.message} />
-          <div className="flex justify-end gap-2 border-t border-[#d9e0e8] pt-4">
+          <div className="flex justify-end gap-2 border-t border-[#d7e1e8] pt-4">
             <Button type="submit" disabled={save.isPending}>
               {save.isPending ? "Saving…" : "Save user"}
             </Button>

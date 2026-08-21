@@ -50,19 +50,19 @@ export function CallDetailPage() {
           Back to call history
         </Link>
       </Button>
-      <header className="flex flex-col justify-between gap-5 border-b border-[#d9e0e8] pb-5 sm:flex-row sm:items-end">
+      <header className="flex flex-col justify-between gap-5 border-b border-[#d7e1e8] pb-5 sm:flex-row sm:items-end">
         <div>
-          <p className="equipment-label text-[#66748c]">Call record</p>
-          <h1 className="mt-2 font-display text-[2.35rem] font-semibold leading-none">
+          <p className="equipment-label text-[#667987]">Call record</p>
+          <h1 className="mt-2 font-display text-[1.9rem] font-medium leading-none text-[#173b57]">
             {call.data.mode === "video" ? "Video" : "Audio"} consultation
           </h1>
-          <p className="mono mt-2 text-xs text-[#66748c]">{call.data.id}</p>
+          <p className="mono mt-2 text-xs text-[#667987]">{call.data.id}</p>
         </div>
         <Badge>{call.data.status}</Badge>
       </header>
       <section className="panel overflow-hidden">
         <div className="panel-label">Session facts</div>
-        <dl className="grid gap-px bg-[#d9e0e8] sm:grid-cols-2 lg:grid-cols-4">
+        <dl className="grid gap-px bg-[#d7e1e8] sm:grid-cols-2 lg:grid-cols-4">
           {[
             ["Started", formatDate(call.data.startedAt)],
             ["Ended", formatDate(call.data.endedAt)],
@@ -73,8 +73,10 @@ export function CallDetailPage() {
             ["Capture mode", call.data.recordingMode],
           ].map(([label, value]) => (
             <div key={label} className="bg-white p-5">
-              <dt className="equipment-label text-[#66748c]">{label}</dt>
-              <dd className="mt-2 text-sm font-semibold capitalize">{value}</dd>
+              <dt className="equipment-label text-[#667987]">{label}</dt>
+              <dd className="mt-2 text-[13px] font-normal capitalize">
+                {value}
+              </dd>
             </div>
           ))}
         </dl>
@@ -83,8 +85,8 @@ export function CallDetailPage() {
         <section className="panel overflow-hidden">
           <div className="panel-label">Participant log</div>
           <div className="p-5">
-            <h2 className="flex items-center gap-2 font-display text-2xl font-semibold">
-              <Users size={20} className="text-[#66748c]" />
+            <h2 className="flex items-center gap-2 font-display text-xl font-medium">
+              <Users size={20} className="text-[#667987]" />
               Participants
             </h2>
             {participants.isPending ? (
@@ -92,17 +94,17 @@ export function CallDetailPage() {
             ) : participants.isError ? (
               <ErrorState onRetry={() => void participants.refetch()} />
             ) : (
-              <div className="mt-4 divide-y divide-[#e2e8ee]">
+              <div className="mt-4 divide-y divide-[#e1e8ed]">
                 {participants.data.map((participant) => (
                   <div
                     key={participant.id}
                     className="grid grid-cols-[1fr_auto] gap-4 py-3"
                   >
                     <div>
-                      <p className="text-sm font-semibold capitalize">
+                      <p className="text-[13px] font-normal capitalize">
                         {participant.participantType} · {participant.role}
                       </p>
-                      <p className="mono mt-1 text-[11px] text-[#66748c]">
+                      <p className="mono mt-1 text-[11px] text-[#667987]">
                         {(
                           participant.userId ??
                           participant.deviceId ??
@@ -111,7 +113,7 @@ export function CallDetailPage() {
                         ).slice(0, 12)}
                       </p>
                     </div>
-                    <p className="mono text-right text-[11px] leading-5 text-[#66748c]">
+                    <p className="mono text-right text-[11px] leading-5 text-[#667987]">
                       {formatDate(participant.joinedAt)}
                       <br />
                       to {formatDate(participant.leftAt)}
@@ -125,8 +127,8 @@ export function CallDetailPage() {
         <section className="panel overflow-hidden">
           <div className="panel-label">Cloudinary assets</div>
           <div className="p-5">
-            <h2 className="flex items-center gap-2 font-display text-2xl font-semibold">
-              <Cloud size={20} className="text-[#66748c]" />
+            <h2 className="flex items-center gap-2 font-display text-xl font-medium">
+              <Cloud size={20} className="text-[#667987]" />
               Consultation files
             </h2>
             {assets.isPending ? (
@@ -138,7 +140,7 @@ export function CallDetailPage() {
                 title="No files for this call"
                 description="Screenshots and recordings are disabled in Phase 1. Future files remain authenticated in Cloudinary and require permission-checked access."
                 action={
-                  <span className="inline-flex items-center gap-2 text-xs font-semibold text-[#66748c]">
+                  <span className="inline-flex items-center gap-2 text-[12px] font-normal text-[#667987]">
                     <FileLock2 size={15} />
                     Authenticated delivery only
                   </span>
@@ -149,13 +151,13 @@ export function CallDetailPage() {
                 {assets.data.map((asset) => (
                   <div
                     key={asset.id}
-                    className="flex items-center justify-between rounded-md border border-[#d9e0e8] p-3"
+                    className="flex items-center justify-between rounded-md border border-[#d7e1e8] p-3"
                   >
                     <div>
-                      <p className="text-sm font-semibold capitalize">
+                      <p className="text-[13px] font-normal capitalize">
                         {asset.type}
                       </p>
-                      <p className="mono text-[11px] text-[#66748c]">
+                      <p className="mono text-[11px] text-[#667987]">
                         {asset.format ?? asset.resourceType}
                       </p>
                     </div>

@@ -1,28 +1,27 @@
-@import url("https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,100..1000;1,9..40,100..1000&display=swap");
 @import "tailwindcss";
 
 @theme {
-  --font-display: "DM Sans", sans-serif;
-  --font-body: "DM Sans", sans-serif;
-  --font-mono: "DM Sans", monospace;
+  --font-display: "Barlow Condensed", sans-serif;
+  --font-body: "Source Sans 3", sans-serif;
+  --font-mono: "IBM Plex Mono", monospace;
 }
 
 :root {
-  font-family: "DM Sans", sans-serif;
-  color: #14213d;
-  background: #f4f7fa;
+  font-family: "Source Sans 3", sans-serif;
+  color: #173b57;
+  background: #f6f9fb;
   font-synthesis: none;
   text-rendering: optimizeLegibility;
-  --field: #f4f7fa;
+  --field: #f6f9fb;
   --paper: #ffffff;
-  --optical: #14213d;
-  --signal: #2764d7;
-  --instrument: #3b9fb8;
-  --caution: #d9932e;
-  --slate: #66748c;
-  --rule: #d9e0e8;
-  --muted: #eaf0f5;
-  --danger: #b23b3b;
+  --optical: #173b57;
+  --signal: #3f7ca6;
+  --instrument: #4f8795;
+  --caution: #a8742a;
+  --slate: #667987;
+  --rule: #d7e1e8;
+  --muted: #eaf2f7;
+  --danger: #a54b4b;
 }
 
 * {
@@ -40,6 +39,8 @@ body {
   min-width: 320px;
   min-height: 100vh;
   background: var(--field);
+  font-size: 0.875rem;
+  font-weight: 400;
 }
 
 button,
@@ -54,21 +55,37 @@ a {
   -webkit-tap-highlight-color: transparent;
 }
 
+button:not(:disabled),
+a[href],
+[role="button"]:not([aria-disabled="true"]),
+[role="option"]:not([aria-disabled="true"]),
+[role="menuitem"]:not([aria-disabled="true"]),
+[role="checkbox"]:not([aria-disabled="true"]),
+label:has(input:not(:disabled)),
+summary {
+  cursor: pointer;
+}
+
+button:disabled,
+[aria-disabled="true"] {
+  cursor: not-allowed;
+}
+
 :focus-visible {
-  outline: 3px solid rgba(39, 100, 215, 0.35);
+  outline: 3px solid rgba(63, 124, 166, 0.26);
   outline-offset: 2px;
 }
 
 ::selection {
   color: white;
-  background: black;
+  background: var(--signal);
 }
 
 .equipment-label {
-  font-family: "DM Sans", monospace;
-  font-size: 0.6875rem;
-  font-weight: 600;
-  letter-spacing: 0.13em;
+  font-family: "IBM Plex Mono", monospace;
+  font-size: 0.625rem;
+  font-weight: 400;
+  letter-spacing: 0.11em;
   line-height: 1;
   text-transform: uppercase;
 }
@@ -80,24 +97,22 @@ a {
 }
 
 .panel-label {
-  display: inline-flex;
+  display: flex;
   align-items: center;
-  min-height: 1.75rem;
-  margin: -1px 0 0 -1px;
-  padding: 0 0.75rem;
-  border: 1px solid var(--rule);
-  border-radius: 0.5rem 0 0.35rem 0;
-  background: var(--field);
+  min-height: 2rem;
+  padding: 0 0.875rem;
+  border-bottom: 1px solid var(--rule);
+  background: #f9fbfc;
   color: var(--slate);
-  font-family: "DM Sans", monospace;
-  font-size: 0.6875rem;
-  font-weight: 600;
-  letter-spacing: 0.13em;
+  font-family: "IBM Plex Mono", monospace;
+  font-size: 0.625rem;
+  font-weight: 400;
+  letter-spacing: 0.11em;
   text-transform: uppercase;
 }
 
 .mono {
-  font-family: "DM Sans", monospace;
+  font-family: "IBM Plex Mono", monospace;
 }
 
 .rail-node {

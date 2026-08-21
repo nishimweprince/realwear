@@ -1,5 +1,102 @@
 # Phase 1 control panel design plan
 
+## Serene-blue refinement — authoritative direction
+
+### Product grounding
+
+- **Subject:** a calm operational workspace for organizations preparing remote, hands-free field consultations.
+- **Audience:** administrators and operators managing people, permissions, contacts, and RealWear endpoints.
+- **Dashboard job:** state whether the organization is ready and point to the next concrete setup action.
+- **Interface character:** serene, precise, and dependable—closer to a well-designed clinical instrument than a high-contrast mission-control display.
+
+### Pass 1: exploration
+
+#### Compact token system
+
+| Token        | Value     | Purpose                               |
+| ------------ | --------- | ------------------------------------- |
+| Cloud        | `#F6F9FB` | Quiet application background          |
+| Paper        | `#FFFFFF` | Forms, tables, and working surfaces   |
+| Deep bay     | `#173B57` | Navigation and primary text           |
+| Serene blue  | `#3F7CA6` | Primary actions, focus, and selection |
+| Water wash   | `#EAF2F7` | Selected and hover states             |
+| Harbor slate | `#667987` | Secondary copy and utility labels     |
+| Mist rule    | `#D7E1E8` | Equal one-pixel borders and dividers  |
+
+Status colors remain muted and semantic rather than decorative: sea-glass for verified readiness, ochre for attention, and mineral red for destructive or failed states. There are no gradients, glows, glass layers, or high-saturation cobalt surfaces.
+
+#### Typography
+
+- **Restrained display — Barlow Condensed 500:** page and section titles only, at 18–30px.
+- **Interface — Source Sans 3 400:** navigation, buttons, forms, tables, and normal text. Regular weight is the default.
+- **Operational data — IBM Plex Mono 400:** IDs, permission keys, timestamps, and serial numbers at 10–12px.
+
+Weight communicates hierarchy sparingly: 500/600 is limited to page titles, compact section titles, and genuinely important record names. Buttons, labels, navigation, status text, and ordinary table values remain 400.
+
+#### Layout alternatives
+
+**A. Quiet shell with compact operational surfaces**
+
+```text
+┌───────────┬──────────────────────────────────────────────────────┐
+│ workspace │ Page title                              one action  │
+│           ├──────────────────────────────────────────────────────┤
+│ nav       │ readiness sequence / compact filters                │
+│           ├───────────────────┬──────────────────────────────────┤
+│ account   │ selection catalog │ aligned working surface          │
+└───────────┴───────────────────┴──────────────────────────────────┘
+```
+
+Navigation recedes into deep bay while the workspace uses paper surfaces on cloud. Every selected item uses a complete one-pixel outline plus water wash—never a thick edge stripe.
+
+**B. Top navigation with full-width work surface**
+
+```text
+┌──────────────────────────────────────────────────────────────────┐
+│ product  readiness  people  roles  contacts ...       account  │
+├──────────────────────────────────────────────────────────────────┤
+│ Page title                                            action     │
+├──────────────────────────────────────────────────────────────────┤
+│ full-width operational table or permission matrix               │
+└──────────────────────────────────────────────────────────────────┘
+```
+
+This creates more width but loses the stable organization context that matters while switching among administrative areas.
+
+#### Signature
+
+The **organization readiness rail** remains the single memorable element because it encodes the product’s real setup sequence. It uses a fine connector drawn independently of container borders, compact evidence, and one orchestrated load transition. All other screens remain still and disciplined.
+
+### Pass 2: critique and revision
+
+The prior interface overused a generic cobalt/navy SaaS palette, semibold copy, large condensed headings, and blue-tinted selection cards. The roles screen also treated selection like an alert through a thick left border; native selects and date inputs broke the component language.
+
+The revision chooses layout A but removes the visually heavy “control room” treatment:
+
+- Deep bay is confined mainly to navigation and primary text; serene blue, not cobalt, owns interaction.
+- Page headings drop to 28–30px desktop and 26px mobile. Section headings drop to 18–20px.
+- Regular weight becomes the default for controls and body copy.
+- Every container or selected surface uses an equal border on all four sides.
+- Selects, searchable relationships, and dates use reusable Radix/shadcn-style popovers with the existing focus ring.
+- The roles catalog becomes a stack of evenly outlined choices. The permission matrix becomes a regular grid of resource panels with headings inside the box, avoiding fieldset legends that interrupt alignment.
+- Login becomes one quiet, centered authentication card; the marketing split panel is removed.
+
+This is not a generic minimalist admin reskin: the readiness sequence, consultation copy, permission taxonomy, endpoint language, and operational data treatment remain specific to preparing field consultations.
+
+### Interaction guardrails
+
+- Every enabled click target shows a pointer cursor, including icon buttons, sortable headers, popover options, calendar days, and selection rows.
+- Focus rings remain visible and use serene blue; hover is never the only indication of interactivity.
+- Borders are one pixel and complete on all sides. Connector lines use pseudo-elements, not one-sided borders.
+- Native `<select>` and date inputs are prohibited in application source.
+- Status meaning always includes text or an icon, never color alone.
+- Motion is limited to readiness progression and functional popover/dialog transitions, with reduced-motion support.
+- Final acceptance requires desktop and mobile screenshots plus static searches for native controls, thick one-sided borders, and missing pointer affordances.
+
+---
+
+## Original Phase 1 direction (historical)
+
 ## Product grounding
 
 - **Subject:** a mission-control workspace for organizations coordinating remote, hands-free field consultations.

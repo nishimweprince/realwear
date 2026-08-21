@@ -121,8 +121,27 @@ export interface AuditLog {
   targetType: string;
   targetId: string | null;
   ip: string | null;
+  userAgent: string | null;
   context: Record<string, unknown>;
   createdAt: string;
+}
+
+export interface AuditActor {
+  id: string;
+  email: string;
+  firstName: string;
+  lastName: string;
+  status: "invited" | "active" | "disabled";
+  lastLoginAt: string | null;
+  deletedAt: string | null;
+  roles: { id: string; name: string }[];
+}
+
+export interface AuditLogDetail extends AuditLog {
+  organizationId: string;
+  actor: AuditActor | null;
+  relatedTargetEvents: AuditLog[];
+  actorRecentEvents: AuditLog[];
 }
 
 export interface Organization {

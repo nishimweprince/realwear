@@ -1,5 +1,5 @@
 import { zodResolver } from "@hookform/resolvers/zod";
-import { ArrowRight, Crosshair, ShieldCheck } from "lucide-react";
+import { ArrowRight } from "lucide-react";
 import { FormProvider, useForm } from "react-hook-form";
 import { Navigate, useLocation, useNavigate } from "react-router-dom";
 import { z } from "zod";
@@ -46,74 +46,33 @@ export function LoginPage() {
   });
 
   return (
-    <main className="grid min-h-screen bg-[#f4f7fa] lg:grid-cols-[minmax(0,1fr)_minmax(420px,560px)]">
-      <section className="relative hidden overflow-hidden bg-[#14213d] p-12 text-white lg:flex lg:flex-col">
-        <div
-          className="absolute inset-y-0 left-[18%] w-px bg-[#31405c]"
-          aria-hidden
-        />
-        <div
-          className="absolute inset-y-0 left-[52%] w-px bg-[#31405c]"
-          aria-hidden
-        />
-        <div className="relative flex items-center gap-3">
-          <div className="grid size-10 place-items-center border border-[#71809a]">
-            <span className="font-display text-xl font-semibold tracking-wider">
-              VC
-            </span>
+    <main className="grid min-h-screen place-items-center bg-[#f6f9fb] px-4 py-10">
+      <section className="w-full max-w-[400px]">
+        <div className="mb-5 flex items-center gap-2.5">
+          <div className="grid size-8 place-items-center rounded-md border border-[#9eb8c8] bg-white font-display text-base font-medium text-[#173b57]">
+            VC
           </div>
           <div>
-            <div className="font-display text-2xl font-semibold tracking-[.04em]">
+            <div className="font-display text-lg font-medium leading-none text-[#173b57]">
               FIELDLINE
             </div>
-            <div className="equipment-label mt-1 text-[#9eabc0]">
+            <div className="equipment-label mt-1 text-[#667987]">
               Consultation control plane
             </div>
           </div>
         </div>
-        <div className="relative my-auto max-w-2xl">
-          <div className="equipment-label flex items-center gap-2 text-[#7ec1cf]">
-            <Crosshair size={14} />
-            Operational readiness
-          </div>
-          <h1 className="mt-5 max-w-xl font-display text-6xl font-semibold leading-[.92] tracking-[.01em]">
-            Prepare every person and endpoint before the field call.
-          </h1>
-          <p className="mt-6 max-w-lg text-lg leading-8 text-[#b8c3d4]">
-            Manage consultation access, contacts, and hands-free devices from
-            one tenant-scoped workspace.
-          </p>
-          <div className="mt-10 flex items-center gap-3 border-t border-[#3a4a67] pt-5 text-sm text-[#aebacd]">
-            <ShieldCheck size={18} className="text-[#7ec1cf]" />
-            Access is scoped to your organization and recorded in the audit log.
-          </div>
-        </div>
-        <div className="relative equipment-label text-[#7888a2]">
-          Phase 1 · Administrative controls
-        </div>
-      </section>
-
-      <section className="flex items-center justify-center px-5 py-10 sm:px-10">
-        <div className="w-full max-w-md">
-          <div className="mb-10 lg:hidden">
-            <div className="font-display text-2xl font-semibold tracking-[.04em]">
-              FIELDLINE
-            </div>
-            <div className="equipment-label mt-1 text-[#66748c]">
-              Consultation control plane
-            </div>
-          </div>
-          <p className="equipment-label text-[#66748c]">Secure workspace</p>
-          <h2 className="mt-3 font-display text-4xl font-semibold leading-none">
+        <div className="rounded-lg border border-[#d7e1e8] bg-white p-6 shadow-[0_12px_34px_rgba(23,59,87,.08)] sm:p-7">
+          <p className="equipment-label text-[#667987]">Secure workspace</p>
+          <h1 className="mt-3 font-display text-[1.65rem] font-medium leading-none text-[#173b57]">
             Sign in
-          </h2>
-          <p className="mt-3 text-sm leading-6 text-[#66748c]">
+          </h1>
+          <p className="mt-2 text-[13px] leading-5 text-[#667987]">
             Use the workspace name and credentials supplied by your organization
             administrator.
           </p>
 
           <FormProvider {...methods}>
-            <form className="mt-8 space-y-5" onSubmit={submit}>
+            <form className="mt-6 space-y-4" onSubmit={submit}>
               <TextField<LoginForm>
                 name="organizationSlug"
                 label="Workspace"
@@ -142,7 +101,7 @@ export function LoginPage() {
               </Button>
             </form>
           </FormProvider>
-          <p className="mono mt-8 border-t border-[#d9e0e8] pt-4 text-[11px] leading-5 text-[#7a879b]">
+          <p className="mono mt-6 border-t border-[#d7e1e8] pt-4 text-[10px] leading-5 text-[#667987]">
             DEMO · northstar / admin@northstar.example / ChangeMe123!
           </p>
         </div>

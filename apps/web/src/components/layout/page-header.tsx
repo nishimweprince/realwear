@@ -12,13 +12,13 @@ export function PageHeader({
   actions?: ReactNode;
 }) {
   return (
-    <header className="flex flex-col justify-between gap-4 border-b border-[#d9e0e8] pb-5 sm:flex-row sm:items-end">
+    <header className="flex flex-col justify-between gap-4 border-b border-[#d7e1e8] pb-4 sm:flex-row sm:items-end">
       <div>
-        <p className="equipment-label text-[#66748c]">{eyebrow}</p>
-        <h1 className="mt-2 font-display text-[2rem] font-semibold leading-none tracking-[.01em] text-[#14213d] sm:text-[2.35rem]">
+        <p className="equipment-label text-[#667987]">{eyebrow}</p>
+        <h1 className="mt-2 font-display text-[1.65rem] font-medium leading-none text-[#173b57] sm:text-[1.9rem]">
           {title}
         </h1>
-        <p className="mt-2 max-w-2xl text-sm leading-6 text-[#66748c]">
+        <p className="mt-2 max-w-2xl text-[13px] leading-5 text-[#667987]">
           {description}
         </p>
       </div>

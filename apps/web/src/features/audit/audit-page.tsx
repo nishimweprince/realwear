@@ -1,6 +1,8 @@
 import { useQuery } from "@tanstack/react-query";
 import type { ColumnDef } from "@tanstack/react-table";
+import { Eye } from "lucide-react";
 import { useMemo, useState } from "react";
+import { Link } from "react-router-dom";
 import { api } from "../../api/client";
 import type { AuditLog, PageResponse } from "../../api/types";
 import {
@@ -9,6 +11,8 @@ import {
 } from "../../components/data-table/data-table";
 import { useTableState } from "../../components/data-table/use-table-state";
 import { PageHeader } from "../../components/layout/page-header";
+import { Button } from "../../components/ui/button";
+import { DatePicker } from "../../components/ui/date-picker";
 import { formatDate } from "../../lib/utils";
 
 export function AuditPage() {
@@ -44,7 +48,7 @@ export function AuditPage() {
         accessorKey: "createdAt",
         header: "Timestamp",
         cell: ({ getValue }) => (
-          <span className="mono whitespace-nowrap text-xs text-[#44526b]">
+          <span className="mono whitespace-nowrap text-xs text-[#435d70]">
             {formatDate(getValue<string>())}
           </span>
         ),
@@ -53,7 +57,7 @@ export function AuditPage() {
         accessorKey: "action",
         header: "Action",
         cell: ({ getValue }) => (
-          <span className="font-semibold">
+          <span className="font-medium">
             {String(getValue()).replaceAll(".", " ")}
           </span>
         ),
@@ -64,7 +68,7 @@ export function AuditPage() {
         cell: ({ row }) => (
           <div>
             <div className="capitalize">{row.original.targetType}</div>
-            <div className="mono mt-0.5 max-w-40 truncate text-[10px] text-[#66748c]">
+            <div className="mono mt-0.5 max-w-40 truncate text-[10px] text-[#667987]">
               {row.original.targetId ?? "—"}
             </div>
           </div>
@@ -74,7 +78,7 @@ export function AuditPage() {
         accessorKey: "actorUserId",
         header: "Actor",
         cell: ({ getValue }) => (
-          <span className="mono text-xs text-[#66748c]">
+          <span className="mono text-xs text-[#667987]">
             {getValue<string | null>()?.slice(0, 12) ?? "System"}
           </span>
         ),
@@ -83,9 +87,27 @@ export function AuditPage() {
         accessorKey: "ip",
         header: "IP",
         cell: ({ getValue }) => (
-          <span className="mono text-xs text-[#66748c]">
+          <span className="mono text-xs text-[#667987]">
             {getValue<string | null>() ?? "—"}
           </span>
+        ),
+      },
+      {
+        id: "actions",
+        header: "Actions",
+        enableSorting: false,
+        enableHiding: false,
+        cell: ({ row }) => (
+          <Button
+            asChild
+            size="icon"
+            variant="quiet"
+            aria-label="View audit record detail"
+          >
+            <Link to={"/audit/" + row.original.id}>
+              <Eye size={16} />
+            </Link>
+          </Button>
         ),
       },
     ],
@@ -100,7 +122,7 @@ export function AuditPage() {
         description="Trace authentication, changes, sensitive reads, and Cloudinary asset access without editing historical records."
       />
       <section className="panel p-4">
-        <div className="equipment-label text-[#66748c]">Audit filters</div>
+        <div className="equipment-label text-[#667987]">Audit filters</div>
         <div className="mt-3 grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
           <FilterInput
             label="Action"
@@ -126,15 +148,13 @@ export function AuditPage() {
               setFilters((current) => ({ ...current, actorUserId }))
             }
           />
-          <FilterInput
+          <DateFilter
             label="From"
-            type="date"
             value={filters.from}
             onChange={(from) => setFilters((current) => ({ ...current, from }))}
           />
-          <FilterInput
+          <DateFilter
             label="To"
-            type="date"
             value={filters.to}
             onChange={(to) => setFilters((current) => ({ ...current, to }))}
           />
@@ -162,24 +182,44 @@ function FilterInput({
   value,
   onChange,
   placeholder,
-  type = "text",
 }: {
   label: string;
   value: string;
   onChange: (value: string) => void;
   placeholder?: string;
-  type?: string;
 }) {
   return (
-    <label className="text-xs font-semibold text-[#44526b]">
+    <label className="text-[13px] font-normal text-[#435d70]">
       {label}
       <input
-        type={type}
         value={value}
         onChange={(event) => onChange(event.target.value)}
         placeholder={placeholder}
-        className="mt-1.5 h-9 w-full rounded-md border border-[#b9c5d1] bg-white px-3 text-sm font-normal text-[#14213d]"
+        className="mt-1.5 h-9 w-full rounded-md border border-[#b8c8d3] bg-white px-3 text-[13px] font-normal text-[#173b57] placeholder:text-[#7d8e9a] focus:border-[#3f7ca6] focus:outline-none"
       />
     </label>
+  );
+}
+
+function DateFilter({
+  label,
+  value,
+  onChange,
+}: {
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+}) {
+  return (
+    <div>
+      <div className="mb-1.5 text-[13px] font-normal text-[#435d70]">
+        {label}
+      </div>
+      <DatePicker
+        value={value}
+        onValueChange={onChange}
+        ariaLabel={label + " date filter"}
+      />
+    </div>
   );
 }

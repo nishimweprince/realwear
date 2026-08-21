@@ -10,10 +10,10 @@ export function ProtectedLayout() {
   const location = useLocation();
   if (initializing) {
     return (
-      <div className="grid min-h-screen place-items-center bg-[#f4f7fa]">
+      <div className="grid min-h-screen place-items-center bg-[#f6f9fb]">
         <div className="text-center">
-          <div className="mx-auto size-8 animate-spin rounded-full border-2 border-[#c9d4df] border-t-[#2764d7]" />
-          <p className="equipment-label mt-4 text-[#66748c]">
+          <div className="mx-auto size-8 animate-spin rounded-full border-2 border-[#c7d5de] border-t-[#3f7ca6]" />
+          <p className="equipment-label mt-4 text-[#667987]">
             Restoring workspace
           </p>
         </div>

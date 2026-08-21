@@ -1,4 +1,4 @@
-import { Controller, Get, Query } from '@nestjs/common';
+import { Controller, Get, Param, ParseUUIDPipe, Query } from '@nestjs/common';
 import { RequirePermissions } from '../common/decorators/require-permissions.decorator';
 import { TenantContext } from '../common/tenant/tenant-context';
 import { AuditService } from './audit.service';
@@ -15,5 +15,11 @@ export class AuditController {
   @RequirePermissions('audit.read')
   list(@Query() query: AuditQueryDto) {
     return this.audit.list(this.tenant.organizationId, query);
+  }
+
+  @Get(':id')
+  @RequirePermissions('audit.read')
+  get(@Param('id', ParseUUIDPipe) id: string) {
+    return this.audit.get(this.tenant.organizationId, id);
   }
 }

@@ -11,6 +11,7 @@ import type { Contact, Device, PageResponse } from "../../api/types";
 import { DataTable } from "../../components/data-table/data-table";
 import { useTableState } from "../../components/data-table/use-table-state";
 import {
+  ComboboxField,
   FormError,
   SelectField,
   TextField,
@@ -21,6 +22,7 @@ import { Badge } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
 import { ConfirmationDialog } from "../../components/ui/confirmation-dialog";
 import { Dialog, DialogContent } from "../../components/ui/dialog";
+import { Select } from "../../components/ui/select";
 import { formatDate } from "../../lib/utils";
 
 const deviceSchema = z.object({
@@ -68,7 +70,7 @@ export function DevicesPage() {
         header: "Endpoint",
         cell: ({ row }) => (
           <div className="flex items-start gap-3">
-            <div className="grid size-9 shrink-0 place-items-center rounded-md border border-[#c9d4df] bg-[#f4f7fa] text-[#44526b]">
+            <div className="grid size-9 shrink-0 place-items-center rounded-md border border-[#c7d5de] bg-[#f6f9fb] text-[#435d70]">
               {row.original.type === "realwear" ? (
                 <Glasses size={17} />
               ) : (
@@ -76,8 +78,8 @@ export function DevicesPage() {
               )}
             </div>
             <div>
-              <div className="font-semibold">{row.original.label}</div>
-              <div className="mono mt-0.5 text-[11px] text-[#66748c]">
+              <div className="font-medium">{row.original.label}</div>
+              <div className="mono mt-0.5 text-[11px] text-[#667987]">
                 {row.original.identifier}
               </div>
             </div>
@@ -106,7 +108,7 @@ export function DevicesPage() {
         accessorKey: "lastSeenAt",
         header: "Last seen",
         cell: ({ getValue }) => (
-          <span className="mono text-xs text-[#66748c]">
+          <span className="mono text-xs text-[#667987]">
             {formatDate(getValue<string | null>())}
           </span>
         ),
@@ -187,19 +189,21 @@ export function DevicesPage() {
         emptyTitle="No devices registered"
         emptyDescription="Register a RealWear or web endpoint after adding its contact."
         toolbar={
-          <label className="flex items-center gap-2 text-xs text-[#66748c]">
+          <div className="flex items-center gap-2 text-[13px] text-[#667987]">
             <span>Status</span>
-            <select
-              value={status}
-              onChange={(event) => setStatus(event.target.value)}
-              className="h-8 rounded border border-[#b9c5d1] bg-white px-2 text-sm text-[#14213d]"
-            >
-              <option value="">All</option>
-              <option value="online">Online</option>
-              <option value="offline">Offline</option>
-              <option value="unprovisioned">Unprovisioned</option>
-            </select>
-          </label>
+            <Select
+              value={status || "all"}
+              onValueChange={(value) => setStatus(value === "all" ? "" : value)}
+              ariaLabel="Filter devices by status"
+              options={[
+                { value: "all", label: "All" },
+                { value: "online", label: "Online" },
+                { value: "offline", label: "Offline" },
+                { value: "unprovisioned", label: "Unprovisioned" },
+              ]}
+              className="h-8 w-40"
+            />
+          </div>
         }
       />
       <Dialog open={open} onOpenChange={setOpen}>
@@ -282,9 +286,10 @@ function DeviceDialog({
               ]}
             />
           </div>
-          <SelectField<DeviceForm>
+          <ComboboxField<DeviceForm>
             name="contactId"
             label="Assigned contact"
+            placeholder="Search contacts"
             options={contacts.map((contact) => ({
               value: contact.id,
               label: contact.displayName,
@@ -296,7 +301,7 @@ function DeviceDialog({
             description="Optional for unprovisioned devices."
           />
           <FormError message={methods.formState.errors.root?.message} />
-          <div className="flex justify-end border-t border-[#d9e0e8] pt-4">
+          <div className="flex justify-end border-t border-[#d7e1e8] pt-4">
             <Button type="submit" disabled={save.isPending}>
               {save.isPending ? "Saving…" : "Save device"}
             </Button>

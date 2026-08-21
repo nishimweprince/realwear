@@ -60,12 +60,12 @@ export function ContactGroupsPage() {
         header: "Group",
         cell: ({ row }) => (
           <div className="flex items-start gap-3">
-            <div className="grid size-9 shrink-0 place-items-center rounded-md border border-[#c9d4df] bg-[#f4f7fa] text-[#44526b]">
+            <div className="grid size-9 shrink-0 place-items-center rounded-md border border-[#c7d5de] bg-[#f6f9fb] text-[#435d70]">
               <UsersRound size={17} />
             </div>
             <div>
-              <div className="font-semibold">{row.original.name}</div>
-              <div className="mt-0.5 max-w-md text-xs text-[#66748c]">
+              <div className="font-medium">{row.original.name}</div>
+              <div className="mt-0.5 max-w-md text-xs text-[#667987]">
                 {row.original.description || "No description"}
               </div>
             </div>
@@ -232,7 +232,7 @@ function GroupDialog({
             }))}
           />
           <FormError message={methods.formState.errors.root?.message} />
-          <div className="flex justify-end border-t border-[#d9e0e8] pt-4">
+          <div className="flex justify-end border-t border-[#d7e1e8] pt-4">
             <Button type="submit" disabled={save.isPending}>
               {save.isPending ? "Saving…" : "Save group"}
             </Button>

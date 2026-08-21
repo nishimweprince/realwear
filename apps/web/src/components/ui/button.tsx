@@ -26,18 +26,18 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
         ref={ref}
         type={asChild ? undefined : type}
         className={cn(
-          "inline-flex shrink-0 items-center justify-center gap-2 rounded-md border font-semibold transition-colors disabled:pointer-events-none disabled:opacity-45",
-          size === "sm" && "h-8 px-3 text-sm",
-          size === "md" && "h-10 px-4 text-sm",
-          size === "icon" && "size-9",
+          "inline-flex shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-md border font-normal transition-colors disabled:pointer-events-none disabled:opacity-45",
+          size === "sm" && "h-8 px-3 text-[13px]",
+          size === "md" && "h-9 px-3.5 text-[13px]",
+          size === "icon" && "size-8",
           variant === "primary" &&
-            "border-[#2764d7] bg-[#2764d7] text-white hover:border-[#1f4fa9] hover:bg-[#1f4fa9]",
+            "border-[#3f7ca6] bg-[#3f7ca6] text-white hover:border-[#346b92] hover:bg-[#346b92]",
           variant === "secondary" &&
-            "border-[#c9d4df] bg-white text-[#14213d] hover:bg-[#eaf0f5]",
+            "border-[#c7d5de] bg-white text-[#173b57] hover:bg-[#eaf2f7]",
           variant === "quiet" &&
-            "border-transparent bg-transparent text-[#44526b] hover:bg-[#eaf0f5] hover:text-[#14213d]",
+            "border-transparent bg-transparent text-[#435d70] hover:bg-[#eaf2f7] hover:text-[#173b57]",
           variant === "danger" &&
-            "border-[#b23b3b] bg-[#b23b3b] text-white hover:bg-[#8e2f2f]",
+            "border-[#a54b4b] bg-[#a54b4b] text-white hover:border-[#8d3f3f] hover:bg-[#8d3f3f]",
           className,
         )}
         {...props}

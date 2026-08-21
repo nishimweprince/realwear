@@ -63,14 +63,12 @@ const navigation = [
 function ProductMark() {
   return (
     <div className="flex items-center gap-3">
-      <div className="relative grid size-9 place-items-center border border-[#6e7c96] text-white">
-        <span className="absolute -right-1 top-1/2 h-px w-2 bg-[#3b9fb8]" />
-        <span className="font-display text-lg font-semibold tracking-wider">
-          VC
-        </span>
+      <div className="relative grid size-8 place-items-center rounded-md border border-[#7391a5] text-white">
+        <span className="absolute -right-1 top-1/2 h-px w-2 bg-[#83b6c3]" />
+        <span className="font-display text-base font-medium">VC</span>
       </div>
       <div>
-        <div className="font-display text-xl font-semibold leading-none tracking-[.04em] text-white">
+        <div className="font-display text-lg font-medium leading-none text-white">
           FIELDLINE
         </div>
         <div className="equipment-label mt-1 text-[#9eabc0]">Control plane</div>
@@ -82,7 +80,7 @@ function ProductMark() {
 function Navigation({ onNavigate }: { onNavigate?: () => void }) {
   const { user } = useAuth();
   return (
-    <nav className="mt-8 flex-1 space-y-1" aria-label="Primary navigation">
+    <nav className="mt-7 flex-1 space-y-1" aria-label="Primary navigation">
       {navigation
         .filter(
           (item) =>
@@ -96,10 +94,10 @@ function Navigation({ onNavigate }: { onNavigate?: () => void }) {
             onClick={onNavigate}
             className={({ isActive }) =>
               cn(
-                "group flex min-h-10 items-center gap-3 rounded-md border px-3 text-sm font-semibold transition-colors",
+                "group flex min-h-9 items-center gap-3 rounded-md border px-3 text-[13px] font-normal transition-colors",
                 isActive
-                  ? "border-[#4a6085] bg-[#223353] text-white"
-                  : "border-transparent text-[#b8c3d4] hover:bg-[#1c2b48] hover:text-white",
+                  ? "border-[#4e7895] bg-[#2b6083] text-white"
+                  : "border-transparent text-[#c2d1db] hover:bg-[#285a7d] hover:text-white",
               )
             }
           >
@@ -115,16 +113,16 @@ function UserPanel() {
   const { user, logout } = useAuth();
   if (!user) return null;
   return (
-    <div className="border-t border-[#34435f] pt-4">
+    <div className="border-t border-[#426b86] pt-4">
       <div className="flex items-center gap-3">
-        <div className="grid size-9 shrink-0 place-items-center rounded-full border border-[#536480] bg-[#223353] font-semibold text-white">
+        <div className="grid size-8 shrink-0 place-items-center rounded-full border border-[#668ba3] bg-[#2b6083] text-[12px] font-normal text-white">
           {initials(user.firstName, user.lastName)}
         </div>
         <div className="min-w-0">
-          <p className="truncate text-sm font-semibold text-white">
+          <p className="truncate text-[13px] font-normal text-white">
             {user.firstName} {user.lastName}
           </p>
-          <p className="truncate text-xs text-[#9eabc0]">
+          <p className="truncate text-[11px] text-[#aec3d0]">
             {user.roles.join(", ")}
           </p>
         </div>
@@ -132,7 +130,7 @@ function UserPanel() {
       <Button
         variant="quiet"
         size="sm"
-        className="mt-3 w-full border-[#34435f] text-[#b8c3d4] hover:bg-[#223353] hover:text-white"
+        className="mt-3 w-full border-[#426b86] text-[#c2d1db] hover:bg-[#2b6083] hover:text-white"
         onClick={() => void logout()}
       >
         Sign out
@@ -144,14 +142,14 @@ function UserPanel() {
 function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
   const { user } = useAuth();
   return (
-    <div className="flex h-full flex-col bg-[#14213d] p-4">
+    <div className="flex h-full flex-col bg-[#1f4d6b] p-4">
       <ProductMark />
-      <div className="mt-5 border-y border-[#34435f] py-3">
-        <div className="equipment-label text-[#8290a7]">Workspace</div>
-        <div className="mt-1 truncate text-sm font-semibold text-white">
+      <div className="mt-5 border-y border-[#426b86] py-3">
+        <div className="equipment-label text-[#a3bac9]">Workspace</div>
+        <div className="mt-1 truncate text-[13px] font-normal text-white">
           {user?.organizationName}
         </div>
-        <div className="mono mt-0.5 text-[11px] text-[#8fa0ba]">
+        <div className="mono mt-0.5 text-[10px] text-[#aec3d0]">
           {user?.organizationSlug}
         </div>
       </div>
@@ -165,11 +163,11 @@ export function AppShell() {
   const { user } = useAuth();
   const [mobileNavigationOpen, setMobileNavigationOpen] = useState(false);
   return (
-    <div className="min-h-screen bg-[#f4f7fa]">
+    <div className="min-h-screen bg-[#f6f9fb]">
       <aside className="fixed inset-y-0 left-0 z-30 hidden w-[248px] lg:block">
         <SidebarContent />
       </aside>
-      <header className="sticky top-0 z-30 flex h-16 items-center justify-between border-b border-[#d9e0e8] bg-white px-4 lg:hidden">
+      <header className="sticky top-0 z-30 flex h-14 items-center justify-between border-b border-[#d7e1e8] bg-white px-4 lg:hidden">
         <ProductMarkMobile />
         <Dialog.Root
           open={mobileNavigationOpen}
@@ -185,7 +183,7 @@ export function AppShell() {
             </Button>
           </Dialog.Trigger>
           <Dialog.Portal>
-            <Dialog.Overlay className="fixed inset-0 z-40 bg-[#14213d]/40" />
+            <Dialog.Overlay className="fixed inset-0 z-40 bg-[#173b57]/35" />
             <Dialog.Content className="fixed inset-y-0 left-0 z-50 w-[min(85vw,320px)]">
               <Dialog.Title className="sr-only">Navigation</Dialog.Title>
               <Dialog.Close className="absolute right-3 top-3 z-10 grid size-9 place-items-center rounded-md text-white hover:bg-white/10">
@@ -200,12 +198,12 @@ export function AppShell() {
         </Dialog.Root>
       </header>
       <main className="min-h-screen lg:pl-[248px]">
-        <div className="hidden h-12 items-center justify-between border-b border-[#d9e0e8] bg-white px-7 lg:flex">
-          <span className="equipment-label text-[#66748c]">
+        <div className="hidden h-11 items-center justify-between border-b border-[#d7e1e8] bg-white px-7 lg:flex">
+          <span className="equipment-label text-[#667987]">
             Administrative control plane · Phase 1
           </span>
-          <span className="flex items-center gap-2 text-xs text-[#66748c]">
-            <span className="size-2 rounded-full bg-[#3b9fb8]" aria-hidden />
+          <span className="flex items-center gap-2 text-[11px] text-[#667987]">
+            <span className="size-2 rounded-full bg-[#4f8795]" aria-hidden />
             Signed in to {user?.organizationName}
           </span>
         </div>
@@ -220,10 +218,10 @@ export function AppShell() {
 function ProductMarkMobile() {
   return (
     <div>
-      <div className="font-display text-xl font-semibold leading-none tracking-[.04em]">
+      <div className="font-display text-lg font-medium leading-none text-[#173b57]">
         FIELDLINE
       </div>
-      <div className="equipment-label mt-1 text-[#66748c]">Control plane</div>
+      <div className="equipment-label mt-1 text-[#667987]">Control plane</div>
     </div>
   );
 }
