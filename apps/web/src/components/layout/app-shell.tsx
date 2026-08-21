@@ -80,7 +80,10 @@ function ProductMark() {
 function Navigation({ onNavigate }: { onNavigate?: () => void }) {
   const { user } = useAuth();
   return (
-    <nav className="mt-7 flex-1 space-y-1" aria-label="Primary navigation">
+    <nav
+      className="mt-7 min-h-0 flex-1 space-y-1 overflow-y-auto"
+      aria-label="Primary navigation"
+    >
       {navigation
         .filter(
           (item) =>
