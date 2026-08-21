@@ -16,10 +16,12 @@ import {
   MicOff,
   PhoneOff,
   Radio,
+  RefreshCw,
+  TriangleAlert,
   UserRound,
 } from "lucide-react";
 import { ConnectionState, Track } from "livekit-client";
-import { useEffect } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { Call, MediaConnection } from "../../api/types";
 import { Button } from "../../components/ui/button";
 import { cn, initials } from "../../lib/utils";
@@ -42,8 +44,14 @@ export function LiveKitCallStage({
   endLabel?: string;
   children?: React.ReactNode;
 }) {
+  // Bumping this remounts LiveKitRoom for a clean retry after a connection
+  // that never came up (see the "Try again" button below) — a media
+  // connection can fail for reasons a fresh attempt sometimes resolves
+  // (a transient blip), separate from whatever room token is in use.
+  const [attempt, setAttempt] = useState(0);
   return (
     <LiveKitRoom
+      key={attempt}
       token={connection.token}
       serverUrl={connection.url}
       connect
@@ -63,6 +71,7 @@ export function LiveKitCallStage({
         onEnd={onEnd}
         ending={ending}
         endLabel={endLabel}
+        onRetry={() => setAttempt((n) => n + 1)}
       >
         {children}
       </LiveRoomContents>
@@ -76,12 +85,14 @@ function LiveRoomContents({
   onEnd,
   ending,
   endLabel,
+  onRetry,
   children,
 }: {
   call: Call;
   onEnd: () => void;
   ending: boolean;
   endLabel: string;
+  onRetry: () => void;
   children?: React.ReactNode;
 }) {
   const connectionState = useConnectionState();
@@ -92,6 +103,42 @@ function LiveRoomContents({
   const { localParticipant, isMicrophoneEnabled, isCameraEnabled } =
     useLocalParticipant();
   const connected = connectionState === ConnectionState.Connected;
+
+  // The room starts in Disconnected before the very first connect attempt
+  // even begins, so only treat Disconnected as a real failure once we've
+  // actually observed a Connecting/Reconnecting attempt in between — and
+  // debounce briefly so a normal, fast connect never flashes this banner.
+  const [showFailure, setShowFailure] = useState(false);
+  const attemptedRef = useRef(false);
+  // Synchronizing with an external system (LiveKit's room connection state),
+  // not a value derivable from props/state, throughout this effect.
+  useEffect(() => {
+    if (
+      connectionState === ConnectionState.Connecting ||
+      connectionState === ConnectionState.Reconnecting
+    ) {
+      attemptedRef.current = true;
+      // oxlint-disable-next-line react/set-state-in-effect
+      setShowFailure(false);
+      return;
+    }
+    if (connectionState === ConnectionState.Connected) {
+      // oxlint-disable-next-line react/set-state-in-effect
+      setShowFailure(false);
+      return;
+    }
+    if (
+      connectionState === ConnectionState.Disconnected &&
+      attemptedRef.current
+    ) {
+      const timer = window.setTimeout(() => {
+        // oxlint-disable-next-line react/set-state-in-effect
+        setShowFailure(true);
+      }, 1500);
+      return () => window.clearTimeout(timer);
+    }
+  }, [connectionState]);
+
   useEffect(() => {
     const publish = (event: Event) => {
       const frame = (event as CustomEvent<Record<string, unknown>>).detail;
@@ -119,55 +166,79 @@ function LiveRoomContents({
           </span>
           <span>{participants.length} in room</span>
         </div>
-        <div
-          className={cn(
-            "grid min-h-[290px] gap-3",
-            tracks.length > 1 ? "md:grid-cols-2" : "grid-cols-1",
-          )}
-        >
-          {tracks.map((trackRef) => (
-            <div
-              key={`${trackRef.participant.identity}-${trackRef.source}`}
-              className="relative grid min-h-[260px] place-items-center overflow-hidden rounded-lg bg-[#173b57] ring-1 ring-white/10"
-            >
-              {isTrackReference(trackRef) ? (
-                <VideoTrack
-                  trackRef={trackRef}
-                  data-consultation-video="true"
-                  className="absolute inset-0 size-full object-cover"
-                />
-              ) : (
-                <div className="text-center text-white">
-                  <div className="mx-auto grid size-16 place-items-center rounded-full bg-[#2b6083] text-xl ring-1 ring-[#668ba3]">
-                    {initials(
-                      trackRef.participant.name ??
-                        trackRef.participant.identity,
-                      "",
-                    )}
+        {showFailure ? (
+          <div className="grid min-h-[290px] place-items-center rounded-lg bg-[#173b57] p-6 text-center ring-1 ring-white/10">
+            <div className="max-w-sm">
+              <TriangleAlert className="mx-auto text-[#d8b774]" size={30} />
+              <p className="mt-3 text-[13px] font-medium text-white">
+                Could not connect the media session
+              </p>
+              <p className="mt-2 text-[11px] leading-5 text-[#c2d1db]">
+                Signaling reached the server, but the audio/video connection
+                itself never came up. This is usually a blocked network path
+                rather than an account or call problem.
+              </p>
+              <Button
+                size="sm"
+                variant="secondary"
+                className="mt-4"
+                onClick={onRetry}
+              >
+                <RefreshCw size={14} /> Try again
+              </Button>
+            </div>
+          </div>
+        ) : (
+          <div
+            className={cn(
+              "grid min-h-[290px] gap-3",
+              tracks.length > 1 ? "md:grid-cols-2" : "grid-cols-1",
+            )}
+          >
+            {tracks.map((trackRef) => (
+              <div
+                key={`${trackRef.participant.identity}-${trackRef.source}`}
+                className="relative grid min-h-[260px] place-items-center overflow-hidden rounded-lg bg-[#173b57] ring-1 ring-white/10"
+              >
+                {isTrackReference(trackRef) ? (
+                  <VideoTrack
+                    trackRef={trackRef}
+                    data-consultation-video="true"
+                    className="absolute inset-0 size-full object-cover"
+                  />
+                ) : (
+                  <div className="text-center text-white">
+                    <div className="mx-auto grid size-16 place-items-center rounded-full bg-[#2b6083] text-xl ring-1 ring-[#668ba3]">
+                      {initials(
+                        trackRef.participant.name ??
+                          trackRef.participant.identity,
+                        "",
+                      )}
+                    </div>
+                    <p className="mt-3 text-[12px] text-[#c2d1db]">
+                      Camera is off
+                    </p>
                   </div>
-                  <p className="mt-3 text-[12px] text-[#c2d1db]">
-                    Camera is off
+                )}
+                <span className="absolute bottom-3 left-3 rounded-full bg-[#112f43]/80 px-2.5 py-1 text-[10px] text-white backdrop-blur-sm">
+                  {trackRef.participant.name ?? trackRef.participant.identity}
+                  {trackRef.participant.identity ===
+                    localParticipant.identity && " · You"}
+                </span>
+              </div>
+            ))}
+            {tracks.length === 0 && (
+              <div className="grid min-h-[290px] place-items-center rounded-lg bg-[#173b57] text-center text-[#c2d1db] ring-1 ring-white/10">
+                <div>
+                  <UserRound className="mx-auto" size={34} />
+                  <p className="mt-3 text-[12px]">
+                    Waiting for participant media
                   </p>
                 </div>
-              )}
-              <span className="absolute bottom-3 left-3 rounded-full bg-[#112f43]/80 px-2.5 py-1 text-[10px] text-white backdrop-blur-sm">
-                {trackRef.participant.name ?? trackRef.participant.identity}
-                {trackRef.participant.identity === localParticipant.identity &&
-                  " · You"}
-              </span>
-            </div>
-          ))}
-          {tracks.length === 0 && (
-            <div className="grid min-h-[290px] place-items-center rounded-lg bg-[#173b57] text-center text-[#c2d1db] ring-1 ring-white/10">
-              <div>
-                <UserRound className="mx-auto" size={34} />
-                <p className="mt-3 text-[12px]">
-                  Waiting for participant media
-                </p>
               </div>
-            </div>
-          )}
-        </div>
+            )}
+          </div>
+        )}
       </div>
       <div className="sticky bottom-3 z-20 mt-3 flex flex-wrap items-center justify-center gap-2 rounded-xl border border-[#c7d5de] bg-white/95 p-2 shadow-[0_14px_38px_rgba(23,59,87,.14)] backdrop-blur-sm">
         <Button
