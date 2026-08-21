@@ -2,6 +2,7 @@ import { Column, Entity, Index, ManyToOne, OneToMany } from 'typeorm';
 import { BaseEntity } from '../../common/entities/base.entity';
 import { CallMode, CallStatus, RecordingMode } from './enums';
 import { CallAsset } from './call-asset.entity';
+import { CallInvitation } from './call-invitation.entity';
 import { CallParticipant } from './call-participant.entity';
 import { Organization } from './organization.entity';
 
@@ -26,6 +27,7 @@ export class Call extends BaseEntity {
   @Column({ type: 'enum', enum: CallStatus, default: CallStatus.Created })
   status!: CallStatus;
 
+  @Index({ unique: true })
   @Column({ type: 'varchar', nullable: true })
   roomName!: string | null;
 
@@ -43,6 +45,9 @@ export class Call extends BaseEntity {
 
   @OneToMany(() => CallParticipant, (participant) => participant.call)
   participants!: CallParticipant[];
+
+  @OneToMany(() => CallInvitation, (invitation) => invitation.call)
+  invitations!: CallInvitation[];
 
   @OneToMany(() => CallAsset, (asset) => asset.call)
   assets!: CallAsset[];

@@ -76,7 +76,7 @@ export function UsersPage() {
         accessorKey: "lastLoginAt",
         header: "Last sign-in",
         cell: ({ getValue }) => (
-          <span className="mono text-xs text-[#667987]">
+          <span className="text-xs text-[#667987]">
             {formatDate(getValue<string | null>())}
           </span>
         ),

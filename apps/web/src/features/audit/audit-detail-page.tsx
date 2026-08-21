@@ -67,14 +67,14 @@ export function AuditDetailPage() {
       <header className="flex flex-col justify-between gap-5 border-b border-[#d7e1e8] pb-5 sm:flex-row sm:items-end">
         <div>
           <p className="equipment-label text-[#667987]">Audit record</p>
-          <h1 className="mt-2 font-display text-[1.9rem] font-medium leading-none text-[#173b57]">
+          <h1 className="mt-2 text-[1.9rem] font-medium text-[#173b57]">
             {humanizeAction(record.action)}
           </h1>
-          <p className="mono mt-2 text-xs text-[#667987]">{record.id}</p>
+          <p className="mt-2 text-xs text-[#667987]">{record.id}</p>
         </div>
         <div className="text-left sm:text-right">
           <Badge className="capitalize">{record.targetType}</Badge>
-          <p className="mono mt-2 text-xs text-[#667987]">
+          <p className="mt-2 text-xs text-[#667987]">
             {formatDate(record.createdAt)}
           </p>
         </div>
@@ -84,12 +84,12 @@ export function AuditDetailPage() {
         <div className="panel-label">Event facts</div>
         <dl className="grid gap-px bg-[#d7e1e8] sm:grid-cols-2 lg:grid-cols-4">
           <Fact label="Recorded" value={formatDate(record.createdAt)} />
-          <Fact label="Action" value={record.action} mono />
+          <Fact label="Action" value={record.action} identifier />
           <Fact label="Target type" value={record.targetType} />
           <Fact
             label="Target ID"
             value={record.targetId ?? "—"}
-            mono
+            identifier
             action={
               isCallTarget ? (
                 <Link
@@ -109,7 +109,7 @@ export function AuditDetailPage() {
         <section className="panel overflow-hidden">
           <div className="panel-label">Actor</div>
           <div className="p-5">
-            <h2 className="flex items-center gap-2 font-display text-xl font-medium">
+            <h2 className="flex items-center gap-2 text-xl font-medium">
               <UserRound size={20} className="text-[#667987]" />
               Who performed this
             </h2>
@@ -127,14 +127,14 @@ export function AuditDetailPage() {
                   <Badge>{actor.status}</Badge>
                 </div>
                 {actor.deletedAt && (
-                  <p className="rounded-md border border-[#dac49f] bg-[#fbf6ed] px-3 py-2 text-[12px] leading-5 text-[#765a2b]">
+                  <p className="rounded-md border border-[#dac49f] bg-[#fbf6ed] px-3 py-2 text-[12px] text-[#765a2b]">
                     This user was removed on {formatDate(actor.deletedAt)}. The
                     audit record keeps their details as they were at the time of
                     the event.
                   </p>
                 )}
                 <dl className="divide-y divide-[#e1e8ed] border-t border-[#e1e8ed]">
-                  <Row label="User ID" value={actor.id} mono />
+                  <Row label="User ID" value={actor.id} identifier />
                   <Row
                     label="Roles"
                     value={
@@ -151,11 +151,11 @@ export function AuditDetailPage() {
               </div>
             ) : record.actorUserId ? (
               <div className="mt-4">
-                <p className="text-[13px] leading-5 text-[#667987]">
+                <p className="text-[13px] text-[#667987]">
                   The actor account is no longer available in this organization.
                   The recorded identifier is kept below.
                 </p>
-                <p className="mono mt-2 text-xs text-[#435d70]">
+                <p className="mt-2 text-xs text-[#435d70]">
                   {record.actorUserId}
                 </p>
               </div>
@@ -171,12 +171,12 @@ export function AuditDetailPage() {
         <section className="panel overflow-hidden">
           <div className="panel-label">Request origin</div>
           <div className="p-5">
-            <h2 className="flex items-center gap-2 font-display text-xl font-medium">
+            <h2 className="flex items-center gap-2 text-xl font-medium">
               <Globe size={20} className="text-[#667987]" />
               Where it came from
             </h2>
             <dl className="mt-4 divide-y divide-[#e1e8ed] border-t border-[#e1e8ed]">
-              <Row label="IP address" value={record.ip ?? "—"} mono />
+              <Row label="IP address" value={record.ip ?? "—"} identifier />
               <Row label="User agent" value={record.userAgent ?? "—"} />
               <Row
                 label="Route"
@@ -185,9 +185,13 @@ export function AuditDetailPage() {
                     ? record.context.route
                     : "—"
                 }
-                mono
+                identifier
               />
-              <Row label="Organization" value={record.organizationId} mono />
+              <Row
+                label="Organization"
+                value={record.organizationId}
+                identifier
+              />
             </dl>
           </div>
         </section>
@@ -196,7 +200,7 @@ export function AuditDetailPage() {
       <section className="panel overflow-hidden">
         <div className="panel-label">Context payload</div>
         <div className="p-5">
-          <h2 className="flex items-center gap-2 font-display text-xl font-medium">
+          <h2 className="flex items-center gap-2 text-xl font-medium">
             <Braces size={20} className="text-[#667987]" />
             Stored context
           </h2>
@@ -206,7 +210,7 @@ export function AuditDetailPage() {
               description="This action was recorded without additional payload data."
             />
           ) : (
-            <pre className="mono mt-4 max-h-96 overflow-auto rounded-md border border-[#d7e1e8] bg-[#f9fbfc] p-4 text-[12px] leading-5 text-[#435d70]">
+            <pre className="mt-4 max-h-96 overflow-auto rounded-md border border-[#d7e1e8] bg-[#f9fbfc] p-4 text-[12px] text-[#435d70]">
               {JSON.stringify(record.context, null, 2)}
             </pre>
           )}
@@ -254,7 +258,7 @@ function EventList({
     <section className="panel overflow-hidden">
       <div className="panel-label">{panelLabel}</div>
       <div className="p-5">
-        <h2 className="flex items-center gap-2 font-display text-xl font-medium">
+        <h2 className="flex items-center gap-2 text-xl font-medium">
           {icon}
           {heading}
         </h2>
@@ -272,12 +276,12 @@ function EventList({
                   <p className="text-[13px] font-normal">
                     {humanizeAction(event.action)}
                   </p>
-                  <p className="mono mt-1 truncate text-[11px] text-[#667987]">
+                  <p className="mt-1 truncate text-[11px] text-[#667987]">
                     {event.targetType}
                     {event.targetId ? " · " + event.targetId : ""}
                   </p>
                 </div>
-                <p className="mono whitespace-nowrap text-right text-[11px] leading-5 text-[#667987]">
+                <p className="whitespace-nowrap text-right text-[11px] text-[#667987]">
                   {formatDate(event.createdAt)}
                 </p>
               </Link>
@@ -292,12 +296,12 @@ function EventList({
 function Fact({
   label,
   value,
-  mono,
+  identifier,
   action,
 }: {
   label: string;
   value: string;
-  mono?: boolean;
+  identifier?: boolean;
   action?: ReactNode;
 }) {
   return (
@@ -305,8 +309,8 @@ function Fact({
       <dt className="equipment-label text-[#667987]">{label}</dt>
       <dd
         className={
-          mono
-            ? "mono mt-2 break-all text-xs text-[#435d70]"
+          identifier
+            ? "mt-2 break-all text-xs text-[#435d70]"
             : "mt-2 text-[13px] font-normal capitalize"
         }
       >
@@ -320,19 +324,19 @@ function Fact({
 function Row({
   label,
   value,
-  mono,
+  identifier,
 }: {
   label: string;
   value: string;
-  mono?: boolean;
+  identifier?: boolean;
 }) {
   return (
     <div className="grid grid-cols-[minmax(0,9rem)_1fr] gap-4 py-3">
       <dt className="equipment-label text-[#667987]">{label}</dt>
       <dd
         className={
-          mono
-            ? "mono break-all text-xs text-[#435d70]"
+          identifier
+            ? "break-all text-xs text-[#435d70]"
             : "break-words text-[13px] font-normal text-[#435d70]"
         }
       >

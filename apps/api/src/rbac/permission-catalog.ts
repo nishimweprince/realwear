@@ -23,6 +23,10 @@ export const PERMISSION_CATALOG = [
   'device.update',
   'device.delete',
   'call.view',
+  'call.create',
+  'call.join',
+  'call.end',
+  'asset.capture',
   'asset.download',
   'audit.read',
 ] as const;
@@ -51,6 +55,10 @@ export const STARTER_ROLE_PERMISSIONS: Record<
     'device.update',
     'device.delete',
     'call.view',
+    'call.create',
+    'call.join',
+    'call.end',
+    'asset.capture',
     'asset.download',
   ],
   Viewer: [

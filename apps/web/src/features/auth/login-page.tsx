@@ -49,13 +49,11 @@ export function LoginPage() {
     <main className="grid min-h-screen place-items-center bg-[#f6f9fb] px-4 py-10">
       <section className="w-full max-w-[400px]">
         <div className="mb-5 flex items-center gap-2.5">
-          <div className="grid size-8 place-items-center rounded-md border border-[#9eb8c8] bg-white font-display text-base font-medium text-[#173b57]">
+          <div className="grid size-8 place-items-center rounded-md border border-[#9eb8c8] bg-white text-base font-medium text-[#173b57]">
             VC
           </div>
           <div>
-            <div className="font-display text-lg font-medium leading-none text-[#173b57]">
-              FIELDLINE
-            </div>
+            <div className="text-lg font-medium text-[#173b57]">FIELDLINE</div>
             <div className="equipment-label mt-1 text-[#667987]">
               Consultation control plane
             </div>
@@ -63,10 +61,10 @@ export function LoginPage() {
         </div>
         <div className="rounded-lg border border-[#d7e1e8] bg-white p-6 shadow-[0_12px_34px_rgba(23,59,87,.08)] sm:p-7">
           <p className="equipment-label text-[#667987]">Secure workspace</p>
-          <h1 className="mt-3 font-display text-[1.65rem] font-medium leading-none text-[#173b57]">
+          <h1 className="mt-3 text-[1.65rem] font-medium text-[#173b57]">
             Sign in
           </h1>
-          <p className="mt-2 text-[13px] leading-5 text-[#667987]">
+          <p className="mt-2 text-[13px] text-[#667987]">
             Use the workspace name and credentials supplied by your organization
             administrator.
           </p>
@@ -101,7 +99,7 @@ export function LoginPage() {
               </Button>
             </form>
           </FormProvider>
-          <p className="mono mt-6 border-t border-[#d7e1e8] pt-4 text-[10px] leading-5 text-[#667987]">
+          <p className="mt-6 border-t border-[#d7e1e8] pt-4 text-[11px] text-[#667987]">
             DEMO · northstar / admin@northstar.example / ChangeMe123!
           </p>
         </div>

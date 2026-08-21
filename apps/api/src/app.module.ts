@@ -15,8 +15,10 @@ import { ContactsModule } from './contacts/contacts.module';
 import { validateEnvironment } from './config/environment';
 import { ENTITIES } from './database/entities';
 import { InitialSchema1787275185126 } from './database/migrations/1787275185126-InitialSchema';
+import { Phase2Communication1787282000000 } from './database/migrations/1787282000000-Phase2Communication';
 import { DevicesModule } from './devices/devices.module';
 import { HealthModule } from './health/health.module';
+import { JobsModule } from './jobs/jobs.module';
 import { OrganizationsModule } from './organizations/organizations.module';
 import { PermissionsGuard } from './rbac/permissions.guard';
 import { RbacModule } from './rbac/rbac.module';
@@ -51,7 +53,10 @@ import { UsersModule } from './users/users.module';
         type: 'postgres' as const,
         url: config.getOrThrow<string>('DATABASE_URL'),
         entities: ENTITIES,
-        migrations: [InitialSchema1787275185126],
+        migrations: [
+          InitialSchema1787275185126,
+          Phase2Communication1787282000000,
+        ],
         synchronize: false,
         logging:
           config.get<string>('NODE_ENV') === 'development' ? ['error'] : false,
@@ -68,6 +73,7 @@ import { UsersModule } from './users/users.module';
     DevicesModule,
     CallsModule,
     AssetsModule,
+    JobsModule,
     HealthModule,
   ],
   providers: [

@@ -1,16 +1,13 @@
 import { useQuery } from "@tanstack/react-query";
-import { ArrowLeft, Cloud, FileLock2, Users } from "lucide-react";
+import { ArrowLeft, Cloud, Users } from "lucide-react";
 import { Link, useParams } from "react-router-dom";
 import { api } from "../../api/client";
 import type { Call, CallAsset, CallParticipant } from "../../api/types";
-import {
-  EmptyState,
-  ErrorState,
-  LoadingState,
-} from "../../components/state/state-panel";
+import { ErrorState, LoadingState } from "../../components/state/state-panel";
 import { Badge } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
 import { formatDate, formatDuration } from "../../lib/utils";
+import { AssetGallery } from "./asset-gallery";
 
 export function CallDetailPage() {
   const { id } = useParams();
@@ -53,16 +50,16 @@ export function CallDetailPage() {
       <header className="flex flex-col justify-between gap-5 border-b border-[#d7e1e8] pb-5 sm:flex-row sm:items-end">
         <div>
           <p className="equipment-label text-[#667987]">Call record</p>
-          <h1 className="mt-2 font-display text-[1.9rem] font-medium leading-none text-[#173b57]">
+          <h1 className="mt-2 text-[1.9rem] font-medium text-[#173b57]">
             {call.data.mode === "video" ? "Video" : "Audio"} consultation
           </h1>
-          <p className="mono mt-2 text-xs text-[#667987]">{call.data.id}</p>
+          <p className="mt-2 text-xs text-[#667987]">{call.data.id}</p>
         </div>
         <Badge>{call.data.status}</Badge>
       </header>
       <section className="panel overflow-hidden">
         <div className="panel-label">Session facts</div>
-        <dl className="grid gap-px bg-[#d7e1e8] sm:grid-cols-2 lg:grid-cols-4">
+        <dl className="grid gap-px bg-[#d7e1e8] sm:grid-cols-2 lg:grid-cols-5">
           {[
             ["Started", formatDate(call.data.startedAt)],
             ["Ended", formatDate(call.data.endedAt)],
@@ -71,6 +68,14 @@ export function CallDetailPage() {
               formatDuration(call.data.startedAt, call.data.endedAt),
             ],
             ["Capture mode", call.data.recordingMode],
+            [
+              "Consent",
+              call.data.recordingMode === "off"
+                ? "Not required"
+                : call.data.consentAcknowledged
+                  ? "Acknowledged"
+                  : "Missing",
+            ],
           ].map(([label, value]) => (
             <div key={label} className="bg-white p-5">
               <dt className="equipment-label text-[#667987]">{label}</dt>
@@ -85,7 +90,7 @@ export function CallDetailPage() {
         <section className="panel overflow-hidden">
           <div className="panel-label">Participant log</div>
           <div className="p-5">
-            <h2 className="flex items-center gap-2 font-display text-xl font-medium">
+            <h2 className="flex items-center gap-2 text-xl font-medium">
               <Users size={20} className="text-[#667987]" />
               Participants
             </h2>
@@ -102,18 +107,13 @@ export function CallDetailPage() {
                   >
                     <div>
                       <p className="text-[13px] font-normal capitalize">
+                        {participant.displayName}
+                      </p>
+                      <p className="mt-1 text-[11px] text-[#667987]">
                         {participant.participantType} · {participant.role}
                       </p>
-                      <p className="mono mt-1 text-[11px] text-[#667987]">
-                        {(
-                          participant.userId ??
-                          participant.deviceId ??
-                          participant.contactId ??
-                          participant.id
-                        ).slice(0, 12)}
-                      </p>
                     </div>
-                    <p className="mono text-right text-[11px] leading-5 text-[#667987]">
+                    <p className="text-right text-[11px] text-[#667987]">
                       {formatDate(participant.joinedAt)}
                       <br />
                       to {formatDate(participant.leftAt)}
@@ -127,7 +127,7 @@ export function CallDetailPage() {
         <section className="panel overflow-hidden">
           <div className="panel-label">Cloudinary assets</div>
           <div className="p-5">
-            <h2 className="flex items-center gap-2 font-display text-xl font-medium">
+            <h2 className="flex items-center gap-2 text-xl font-medium">
               <Cloud size={20} className="text-[#667987]" />
               Consultation files
             </h2>
@@ -135,35 +135,9 @@ export function CallDetailPage() {
               <LoadingState />
             ) : assets.isError ? (
               <ErrorState onRetry={() => void assets.refetch()} />
-            ) : assets.data.length === 0 ? (
-              <EmptyState
-                title="No files for this call"
-                description="Screenshots and recordings are disabled in Phase 1. Future files remain authenticated in Cloudinary and require permission-checked access."
-                action={
-                  <span className="inline-flex items-center gap-2 text-[12px] font-normal text-[#667987]">
-                    <FileLock2 size={15} />
-                    Authenticated delivery only
-                  </span>
-                }
-              />
             ) : (
-              <div className="mt-4 space-y-2">
-                {assets.data.map((asset) => (
-                  <div
-                    key={asset.id}
-                    className="flex items-center justify-between rounded-md border border-[#d7e1e8] p-3"
-                  >
-                    <div>
-                      <p className="text-[13px] font-normal capitalize">
-                        {asset.type}
-                      </p>
-                      <p className="mono text-[11px] text-[#667987]">
-                        {asset.format ?? asset.resourceType}
-                      </p>
-                    </div>
-                    <Badge>{asset.status}</Badge>
-                  </div>
-                ))}
+              <div className="mt-4">
+                <AssetGallery assets={assets.data} />
               </div>
             )}
           </div>

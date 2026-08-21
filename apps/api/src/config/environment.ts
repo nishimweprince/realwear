@@ -47,6 +47,81 @@ export class EnvironmentVariables {
   @IsOptional()
   @IsString()
   CLOUDINARY_API_SECRET?: string;
+
+  @IsIn(['fake', 'cloudinary'])
+  ASSET_PROVIDER: 'fake' | 'cloudinary' = 'cloudinary';
+
+  @IsIn(['fake', 'livekit'])
+  MEDIA_PROVIDER: 'fake' | 'livekit' = 'fake';
+
+  @IsOptional()
+  @IsUrl({ require_tld: false })
+  LIVEKIT_API_URL?: string;
+
+  @IsOptional()
+  @IsString()
+  LIVEKIT_WS_URL?: string;
+
+  @IsOptional()
+  @IsString()
+  LIVEKIT_API_KEY?: string;
+
+  @IsOptional()
+  @IsString()
+  LIVEKIT_API_SECRET?: string;
+
+  @IsOptional()
+  @IsString()
+  LIVEKIT_WEBHOOK_KEY?: string;
+
+  @IsOptional()
+  @IsString()
+  LIVEKIT_WEBHOOK_SECRET?: string;
+
+  @IsInt()
+  @Min(60)
+  @Type(() => Number)
+  LIVEKIT_TOKEN_TTL_SECONDS = 300;
+
+  @IsInt()
+  @Min(60)
+  @Type(() => Number)
+  CALL_INVITATION_TTL_SECONDS = 900;
+
+  @IsInt()
+  @Min(1024)
+  @Type(() => Number)
+  SCREENSHOT_MAX_BYTES = 10_485_760;
+
+  @IsInt()
+  @Min(5_242_880)
+  @Type(() => Number)
+  RECORDING_UPLOAD_CHUNK_BYTES = 20_971_520;
+
+  @IsString()
+  RECORDING_STAGING_DIR = '/var/lib/consultation-recordings';
+
+  @IsString()
+  RECORDING_EGRESS_MOUNT_PATH = '/recordings';
+
+  @IsInt()
+  @Min(1)
+  @Type(() => Number)
+  RECORDING_MAX_ATTEMPTS = 8;
+
+  @IsInt()
+  @Min(250)
+  @Type(() => Number)
+  WORKER_POLL_INTERVAL_MS = 5000;
+
+  @IsInt()
+  @Min(60_000)
+  @Type(() => Number)
+  RETENTION_INTERVAL_MS = 3_600_000;
+
+  @IsOptional()
+  @IsString()
+  REDIS_URL?: string;
 }
 
 export function validateEnvironment(config: Record<string, unknown>) {
@@ -78,6 +153,40 @@ export function validateEnvironment(config: Record<string, unknown>) {
     configuredCount !== cloudinaryValues.length
   ) {
     throw new Error('Cloudinary configuration is required in production');
+  }
+  if (
+    validated.NODE_ENV === 'production' &&
+    validated.ASSET_PROVIDER !== 'cloudinary'
+  ) {
+    throw new Error('Cloudinary asset provider is required in production');
+  }
+
+  if (validated.MEDIA_PROVIDER === 'livekit') {
+    const livekitValues = [
+      validated.LIVEKIT_API_URL,
+      validated.LIVEKIT_WS_URL,
+      validated.LIVEKIT_API_KEY,
+      validated.LIVEKIT_API_SECRET,
+    ];
+    if (livekitValues.some((value) => !value)) {
+      throw new Error('LiveKit configuration must be complete when enabled');
+    }
+    if (validated.LIVEKIT_API_SECRET!.length < 32) {
+      throw new Error('LiveKit API secret must contain at least 32 characters');
+    }
+    const webhookCount = [
+      validated.LIVEKIT_WEBHOOK_KEY,
+      validated.LIVEKIT_WEBHOOK_SECRET,
+    ].filter(Boolean).length;
+    if (webhookCount === 1) {
+      throw new Error(
+        'LiveKit webhook configuration must be complete when overridden',
+      );
+    }
+  }
+
+  if (validated.NODE_ENV === 'production' && !validated.REDIS_URL) {
+    throw new Error('Redis configuration is required in production');
   }
 
   return validated;

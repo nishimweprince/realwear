@@ -40,4 +40,26 @@ describe("form fields", () => {
     );
     expect(onSubmit).not.toHaveBeenCalled();
   });
+
+  it("toggles password visibility from the field control", async () => {
+    const user = userEvent.setup();
+    function PasswordForm() {
+      const methods = useForm({ defaultValues: { password: "secret" } });
+      return (
+        <FormProvider {...methods}>
+          <TextField name="password" label="Password" type="password" />
+        </FormProvider>
+      );
+    }
+
+    render(<PasswordForm />);
+    const field = screen.getByLabelText("Password");
+    expect(field).toHaveAttribute("type", "password");
+
+    await user.click(screen.getByRole("button", { name: "Show password" }));
+    expect(field).toHaveAttribute("type", "text");
+
+    await user.click(screen.getByRole("button", { name: "Hide password" }));
+    expect(field).toHaveAttribute("type", "password");
+  });
 });

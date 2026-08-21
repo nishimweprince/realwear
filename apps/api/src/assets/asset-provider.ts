@@ -40,8 +40,7 @@ export interface DeliveryRequest {
 }
 
 export interface DeleteAssetRequest {
-  publicId: string;
-  resourceType: AssetResourceType;
+  providerAssetId: string;
 }
 
 export interface AssetProvider {
@@ -52,5 +51,10 @@ export interface AssetProvider {
     stream: Readable,
     input: SignedUploadRequest,
   ): Promise<ServerUploadResult>;
-  deleteAsset(input: DeleteAssetRequest): Promise<void>;
+  uploadChunkedStream(
+    stream: Readable,
+    input: SignedUploadRequest,
+    chunkSizeBytes: number,
+  ): Promise<ServerUploadResult>;
+  deleteAsset(input: DeleteAssetRequest): Promise<'deleted' | 'already_absent'>;
 }

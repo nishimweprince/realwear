@@ -1,6 +1,8 @@
+name: fieldline
+
 services:
   postgres:
-    image: postgres:17-alpine
+    image: postgres:17.6-alpine
     environment:
       POSTGRES_DB: consultation
       POSTGRES_USER: consultation
@@ -13,7 +15,173 @@ services:
       test: ["CMD-SHELL", "pg_isready -U consultation -d consultation"]
       interval: 5s
       timeout: 3s
-      retries: 10
+      retries: 12
+    restart: unless-stopped
+
+  redis:
+    image: redis:8.8.1-alpine
+    command: ["redis-server", "--appendonly", "yes", "--save", "60", "1"]
+    volumes:
+      - consultation_redis:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    restart: unless-stopped
+
+  livekit:
+    image: livekit/livekit-server:v1.13.5
+    command: ["--config", "/etc/livekit/livekit.yaml"]
+    volumes:
+      - ./infra/livekit.yaml:/etc/livekit/livekit.yaml:ro
+    ports:
+      - "7880:7880"
+      - "7881:7881/tcp"
+      - "50000-50100:50000-50100/udp"
+    depends_on:
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+
+  coturn:
+    image: coturn/coturn:4.15.0-r0
+    command: ["-c", "/etc/coturn/turnserver.conf"]
+    volumes:
+      - ./infra/turnserver.conf:/etc/coturn/turnserver.conf:ro
+    ports:
+      - "3478:3478/tcp"
+      - "3478:3478/udp"
+      - "49160-49200:49160-49200/udp"
+    restart: unless-stopped
+
+  livekit-egress:
+    image: livekit/egress:v1.13.0
+    environment:
+      EGRESS_CONFIG_FILE: /etc/livekit/egress.yaml
+      LIVEKIT_API_KEY: fieldline_dev
+      LIVEKIT_API_SECRET: p2-local-livekit-secret-4d8ea089126c9dfb7c944bce5f498bc7
+      LIVEKIT_WS_URL: ws://livekit:7880
+    volumes:
+      - ./infra/egress.yaml:/etc/livekit/egress.yaml:ro
+      - recording_staging:/recordings
+    cap_add:
+      - SYS_ADMIN
+    group_add:
+      - "0"
+    depends_on:
+      livekit:
+        condition: service_started
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+
+  api:
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+    env_file: .env
+    environment:
+      NODE_ENV: production
+      PORT: 3000
+      WEB_ORIGIN: https://localhost
+      DATABASE_URL: postgresql://consultation:consultation@postgres:5432/consultation
+      REDIS_URL: redis://redis:6379
+      MEDIA_PROVIDER: livekit
+      ASSET_PROVIDER: cloudinary
+      LIVEKIT_API_URL: http://livekit:7880
+      LIVEKIT_WS_URL: wss://localhost/livekit
+      LIVEKIT_API_KEY: fieldline_dev
+      LIVEKIT_API_SECRET: p2-local-livekit-secret-4d8ea089126c9dfb7c944bce5f498bc7
+      RECORDING_STAGING_DIR: /var/lib/consultation-recordings
+      RECORDING_EGRESS_MOUNT_PATH: /recordings
+    command:
+      - sh
+      - -c
+      - node ../../node_modules/typeorm/cli.js migration:run -d dist/database/data-source.js && node dist/main
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      livekit:
+        condition: service_started
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - fetch('http://127.0.0.1:3000/api/v1/health/ready').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))
+      interval: 10s
+      timeout: 4s
+      retries: 12
+    restart: unless-stopped
+
+  worker:
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+    env_file: .env
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: postgresql://consultation:consultation@postgres:5432/consultation
+      REDIS_URL: redis://redis:6379
+      MEDIA_PROVIDER: livekit
+      ASSET_PROVIDER: cloudinary
+      LIVEKIT_API_URL: http://livekit:7880
+      LIVEKIT_WS_URL: wss://localhost/livekit
+      LIVEKIT_API_KEY: fieldline_dev
+      LIVEKIT_API_SECRET: p2-local-livekit-secret-4d8ea089126c9dfb7c944bce5f498bc7
+      RECORDING_STAGING_DIR: /var/lib/consultation-recordings
+      RECORDING_EGRESS_MOUNT_PATH: /recordings
+    command: ["node", "dist/worker"]
+    volumes:
+      - recording_staging:/var/lib/consultation-recordings
+    group_add:
+      - "0"
+    depends_on:
+      api:
+        condition: service_healthy
+      livekit-egress:
+        condition: service_started
+    restart: unless-stopped
+
+  web:
+    build:
+      context: .
+      dockerfile: apps/web/Dockerfile
+      args:
+        VITE_API_URL: /api/v1
+        VITE_MEDIA_PROVIDER: livekit
+    restart: unless-stopped
+
+  caddy:
+    image: caddy:2.11.4-alpine
+    environment:
+      APP_DOMAIN: ${APP_DOMAIN:-localhost}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./infra/Caddyfile:/etc/caddy/Caddyfile:ro
+      - consultation_caddy_data:/data
+      - consultation_caddy_config:/config
+    depends_on:
+      api:
+        condition: service_healthy
+      web:
+        condition: service_started
+    restart: unless-stopped
 
 volumes:
   consultation_postgres:
+  consultation_redis:
+  consultation_caddy_data:
+  consultation_caddy_config:
+  recording_staging:
+    driver: local
+    driver_opts:
+      type: tmpfs
+      device: tmpfs
+      o: size=4g,mode=0770

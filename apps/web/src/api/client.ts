@@ -32,5 +32,6 @@ export function apiErrorMessage(error: unknown) {
     const message = error.response?.data?.error?.message;
     if (typeof message === "string") return message;
   }
+  if (error instanceof Error && error.message) return error.message;
   return "The request could not be completed. Check your connection and try again.";
 }

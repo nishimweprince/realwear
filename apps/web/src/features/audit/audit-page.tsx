@@ -48,7 +48,7 @@ export function AuditPage() {
         accessorKey: "createdAt",
         header: "Timestamp",
         cell: ({ getValue }) => (
-          <span className="mono whitespace-nowrap text-xs text-[#435d70]">
+          <span className="whitespace-nowrap text-xs text-[#435d70]">
             {formatDate(getValue<string>())}
           </span>
         ),
@@ -68,7 +68,7 @@ export function AuditPage() {
         cell: ({ row }) => (
           <div>
             <div className="capitalize">{row.original.targetType}</div>
-            <div className="mono mt-0.5 max-w-40 truncate text-[10px] text-[#667987]">
+            <div className="mt-0.5 max-w-40 truncate text-[11px] text-[#667987]">
               {row.original.targetId ?? "—"}
             </div>
           </div>
@@ -78,7 +78,7 @@ export function AuditPage() {
         accessorKey: "actorUserId",
         header: "Actor",
         cell: ({ getValue }) => (
-          <span className="mono text-xs text-[#667987]">
+          <span className="text-xs text-[#667987]">
             {getValue<string | null>()?.slice(0, 12) ?? "System"}
           </span>
         ),
@@ -87,7 +87,7 @@ export function AuditPage() {
         accessorKey: "ip",
         header: "IP",
         cell: ({ getValue }) => (
-          <span className="mono text-xs text-[#667987]">
+          <span className="text-xs text-[#667987]">
             {getValue<string | null>() ?? "—"}
           </span>
         ),
@@ -151,11 +151,13 @@ export function AuditPage() {
           <DateFilter
             label="From"
             value={filters.from}
+            max={filters.to}
             onChange={(from) => setFilters((current) => ({ ...current, from }))}
           />
           <DateFilter
             label="To"
             value={filters.to}
+            min={filters.from}
             onChange={(to) => setFilters((current) => ({ ...current, to }))}
           />
         </div>
@@ -205,10 +207,14 @@ function DateFilter({
   label,
   value,
   onChange,
+  min,
+  max,
 }: {
   label: string;
   value: string;
   onChange: (value: string) => void;
+  min?: string;
+  max?: string;
 }) {
   return (
     <div>
@@ -218,6 +224,8 @@ function DateFilter({
       <DatePicker
         value={value}
         onValueChange={onChange}
+        min={min}
+        max={max}
         ariaLabel={label + " date filter"}
       />
     </div>

@@ -1,0 +1,339 @@
+import { Inject, Injectable } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { InjectRepository } from '@nestjs/typeorm';
+import { createReadStream } from 'node:fs';
+import { mkdir, stat, unlink } from 'node:fs/promises';
+import { resolve, sep } from 'node:path';
+import { DataSource, LessThanOrEqual, Repository } from 'typeorm';
+import { ASSET_PROVIDER, type AssetProvider } from '../assets/asset-provider';
+import { AuditService } from '../audit/audit.service';
+import {
+  AssetResourceType,
+  AssetStatus,
+  Call,
+  CallAsset,
+  CallStatus,
+  RecordingJob,
+  RecordingJobStatus,
+} from '../database/entities';
+import { MEDIA_PROVIDER, type MediaProvider } from '../media/media-provider';
+
+@Injectable()
+export class JobsService {
+  private readonly stagingDirectory: string;
+  private readonly chunkSize: number;
+  private readonly maxAttempts: number;
+
+  constructor(
+    private readonly dataSource: DataSource,
+    @InjectRepository(RecordingJob)
+    private readonly jobs: Repository<RecordingJob>,
+    @InjectRepository(CallAsset)
+    private readonly assets: Repository<CallAsset>,
+    @Inject(ASSET_PROVIDER) private readonly provider: AssetProvider,
+    @Inject(MEDIA_PROVIDER) private readonly media: MediaProvider,
+    private readonly audit: AuditService,
+    config: ConfigService,
+  ) {
+    this.stagingDirectory = resolve(
+      config.get<string>(
+        'RECORDING_STAGING_DIR',
+        '/var/lib/consultation-recordings',
+      ),
+    );
+    this.chunkSize = config.get<number>(
+      'RECORDING_UPLOAD_CHUNK_BYTES',
+      20_971_520,
+    );
+    this.maxAttempts = config.get<number>('RECORDING_MAX_ATTEMPTS', 8);
+  }
+
+  async processDueRecordingJobs(limit = 5) {
+    await mkdir(this.stagingDirectory, { recursive: true });
+    const due = await this.jobs.find({
+      where: [
+        {
+          status: RecordingJobStatus.Ready,
+          nextAttemptAt: LessThanOrEqual(new Date()),
+        },
+        {
+          status: RecordingJobStatus.Retry,
+          nextAttemptAt: LessThanOrEqual(new Date()),
+        },
+      ],
+      order: { nextAttemptAt: 'ASC', createdAt: 'ASC' },
+      take: limit,
+    });
+    for (const job of due) {
+      await this.processRecordingJob(job.id);
+    }
+    return due.length;
+  }
+
+  async processRecordingJob(jobId: string) {
+    const claimed = await this.dataSource.transaction(async (manager) => {
+      const job = await manager.getRepository(RecordingJob).findOne({
+        where: { id: jobId },
+        lock: { mode: 'pessimistic_write' },
+      });
+      if (
+        !job ||
+        ![RecordingJobStatus.Ready, RecordingJobStatus.Retry].includes(
+          job.status,
+        ) ||
+        (job.nextAttemptAt && job.nextAttemptAt > new Date())
+      ) {
+        return null;
+      }
+      job.status = RecordingJobStatus.Processing;
+      await manager.getRepository(RecordingJob).save(job);
+      const [asset, call] = await Promise.all([
+        manager.getRepository(CallAsset).findOne({
+          where: {
+            id: job.assetId,
+            callId: job.callId,
+            organizationId: job.organizationId,
+          },
+        }),
+        manager.getRepository(Call).findOne({
+          where: { id: job.callId, organizationId: job.organizationId },
+        }),
+      ]);
+      return asset && call ? { job, asset, call } : null;
+    });
+    if (!claimed) return false;
+
+    if (!claimed.job.egressId) {
+      await this.retryRecordingStart(claimed);
+      return true;
+    }
+    await this.ingestRecording(claimed);
+    return true;
+  }
+
+  async processRetention(now = new Date(), limit = 100) {
+    const candidates = await this.assets.find({
+      where: { status: AssetStatus.Ready },
+      relations: { organization: true },
+      order: { capturedAt: 'ASC', createdAt: 'ASC' },
+      take: limit,
+    });
+    let deleted = 0;
+    for (const asset of candidates) {
+      const retentionDays = asset.organization.settings.retentionDays;
+      const basis = asset.capturedAt ?? asset.createdAt;
+      const expiresAt = new Date(
+        basis.getTime() + retentionDays * 24 * 60 * 60 * 1000,
+      );
+      if (expiresAt > now || !asset.providerAssetId) continue;
+      try {
+        const outcome = await this.provider.deleteAsset({
+          providerAssetId: asset.providerAssetId,
+        });
+        asset.status = AssetStatus.Deleted;
+        asset.metadata = {
+          ...asset.metadata,
+          deletionOutcome: outcome,
+          deletedAt: now.toISOString(),
+        };
+        await this.assets.save(asset);
+        await this.audit.record({
+          organizationId: asset.organizationId,
+          actorUserId: null,
+          action: 'asset.retention.deleted',
+          targetType: 'callAsset',
+          targetId: asset.id,
+          context: { outcome },
+        });
+        deleted += 1;
+      } catch (error) {
+        await this.audit.record({
+          organizationId: asset.organizationId,
+          actorUserId: null,
+          action: 'asset.retention.failed',
+          targetType: 'callAsset',
+          targetId: asset.id,
+          context: { failureCode: this.failureCode(error) },
+        });
+      }
+    }
+    return { scanned: candidates.length, deleted };
+  }
+
+  private async retryRecordingStart(claimed: {
+    job: RecordingJob;
+    asset: CallAsset;
+    call: Call;
+  }) {
+    if (claimed.call.status !== CallStatus.Active || !claimed.call.roomName) {
+      await this.markFailure(
+        claimed,
+        new Error('Call ended before recording could restart'),
+        true,
+      );
+      return;
+    }
+    try {
+      const result = await this.media.startRecording(claimed.call.roomName, {
+        assetId: claimed.asset.id,
+        mode: claimed.call.mode,
+      });
+      claimed.job.egressId = result.egressId;
+      claimed.job.status = RecordingJobStatus.Recording;
+      claimed.job.nextAttemptAt = null;
+      claimed.job.lastError = null;
+      claimed.asset.metadata = {
+        egressId: result.egressId,
+        ingestionState: 'recording',
+      };
+      await this.dataSource.transaction(async (manager) => {
+        await manager.getRepository(RecordingJob).save(claimed.job);
+        await manager.getRepository(CallAsset).save(claimed.asset);
+      });
+    } catch (error) {
+      await this.markFailure(claimed, error);
+    }
+  }
+
+  private async ingestRecording(claimed: {
+    job: RecordingJob;
+    asset: CallAsset;
+    call: Call;
+  }) {
+    const filePath = this.stagingPath(claimed.asset.id);
+    try {
+      const file = await stat(filePath);
+      if (!file.isFile() || file.size <= 0) {
+        throw new Error('Recording staging file is unavailable');
+      }
+      const result = await this.provider.uploadChunkedStream(
+        createReadStream(filePath),
+        {
+          organizationId: claimed.job.organizationId,
+          callId: claimed.job.callId,
+          assetId: claimed.asset.id,
+          resourceType: AssetResourceType.Video,
+        },
+        this.chunkSize,
+      );
+      const expectedPublicId = `organizations/${claimed.job.organizationId}/calls/${claimed.job.callId}/${claimed.asset.id}`;
+      if (
+        !result.assetId ||
+        result.publicId !== expectedPublicId ||
+        result.resourceType !== AssetResourceType.Video ||
+        result.format.toLowerCase() !== 'mp4' ||
+        result.bytes !== file.size
+      ) {
+        throw new Error('Recording provider response verification failed');
+      }
+
+      claimed.asset.providerAssetId = result.assetId;
+      claimed.asset.publicId = result.publicId;
+      claimed.asset.version = String(result.version);
+      claimed.asset.format = result.format.toLowerCase();
+      claimed.asset.contentType = 'video/mp4';
+      claimed.asset.sizeBytes = String(result.bytes);
+      claimed.asset.status = AssetStatus.Ready;
+      claimed.asset.metadata = {
+        egressId: claimed.job.egressId,
+        ingestionState: 'complete',
+      };
+      claimed.job.status = RecordingJobStatus.Completed;
+      claimed.job.completedAt = new Date();
+      claimed.job.nextAttemptAt = null;
+      claimed.job.lastError = null;
+      await this.dataSource.transaction(async (manager) => {
+        await manager.getRepository(CallAsset).save(claimed.asset);
+        await manager.getRepository(RecordingJob).save(claimed.job);
+      });
+      try {
+        await unlink(filePath);
+      } catch {
+        await this.audit.record({
+          organizationId: claimed.job.organizationId,
+          actorUserId: null,
+          action: 'asset.recording.staging_cleanup_failed',
+          targetType: 'callAsset',
+          targetId: claimed.asset.id,
+          context: { failureCode: 'staging_cleanup_failed' },
+        });
+      }
+      await this.audit.record({
+        organizationId: claimed.job.organizationId,
+        actorUserId: null,
+        action: 'asset.recording.ingested',
+        targetType: 'callAsset',
+        targetId: claimed.asset.id,
+        context: { bytes: result.bytes },
+      });
+    } catch (error) {
+      await this.markFailure(claimed, error);
+    }
+  }
+
+  private async markFailure(
+    claimed: { job: RecordingJob; asset: CallAsset },
+    error: unknown,
+    terminal = false,
+  ) {
+    claimed.job.attempts += 1;
+    const exhausted = terminal || claimed.job.attempts >= this.maxAttempts;
+    claimed.job.status = exhausted
+      ? RecordingJobStatus.Failed
+      : RecordingJobStatus.Retry;
+    claimed.job.lastError = this.safeError(error);
+    claimed.job.nextAttemptAt = exhausted
+      ? null
+      : new Date(
+          Date.now() +
+            Math.min(60 * 60_000, 5000 * 2 ** (claimed.job.attempts - 1)),
+        );
+    claimed.asset.status = exhausted ? AssetStatus.Failed : AssetStatus.Pending;
+    claimed.asset.metadata = {
+      egressId: claimed.job.egressId,
+      ingestionState: exhausted ? 'failed' : 'retry',
+      failureCode: this.failureCode(error),
+      attempts: claimed.job.attempts,
+    };
+    await this.dataSource.transaction(async (manager) => {
+      await manager.getRepository(RecordingJob).save(claimed.job);
+      await manager.getRepository(CallAsset).save(claimed.asset);
+    });
+    await this.audit.record({
+      organizationId: claimed.job.organizationId,
+      actorUserId: null,
+      action: exhausted
+        ? 'asset.recording.failed'
+        : 'asset.recording.retry_scheduled',
+      targetType: 'callAsset',
+      targetId: claimed.asset.id,
+      context: {
+        attempts: claimed.job.attempts,
+        failureCode: this.failureCode(error),
+      },
+    });
+  }
+
+  private stagingPath(assetId: string) {
+    const path = resolve(this.stagingDirectory, `${assetId}.mp4`);
+    if (!path.startsWith(this.stagingDirectory + sep)) {
+      throw new Error('Invalid recording staging target');
+    }
+    return path;
+  }
+
+  private safeError(error: unknown) {
+    return (error instanceof Error ? error.message : 'Worker failure').slice(
+      0,
+      500,
+    );
+  }
+
+  private failureCode(error: unknown) {
+    const message = this.safeError(error).toLowerCase();
+    if (message.includes('staging')) return 'staging_unavailable';
+    if (message.includes('verification')) return 'provider_verification_failed';
+    if (message.includes('ended')) return 'call_ended';
+    return 'provider_operation_failed';
+  }
+}

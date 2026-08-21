@@ -63,7 +63,7 @@ export function ContactsPage() {
         accessorKey: "externalRef",
         header: "External ref",
         cell: ({ getValue }) => (
-          <span className="mono text-xs text-[#435d70]">
+          <span className="text-xs text-[#435d70]">
             {getValue<string | null>() || "—"}
           </span>
         ),
@@ -73,7 +73,7 @@ export function ContactsPage() {
         header: "Devices",
         enableSorting: false,
         cell: ({ row }) => (
-          <span className="mono text-xs">{row.original.deviceCount ?? 0}</span>
+          <span className="text-xs">{row.original.deviceCount ?? 0}</span>
         ),
       },
       {

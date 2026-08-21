@@ -48,6 +48,11 @@ const CallDetailPage = lazy(() =>
     default: module.CallDetailPage,
   })),
 );
+const ConsultationRoomPage = lazy(() =>
+  import("../features/calls/consultation-room-page").then((module) => ({
+    default: module.ConsultationRoomPage,
+  })),
+);
 const AuditPage = lazy(() =>
   import("../features/audit/audit-page").then((module) => ({
     default: module.AuditPage,
@@ -116,6 +121,14 @@ export const router = createBrowserRouter([
         element: (
           <PermissionRoute permission="call.view">
             <CallsPage />
+          </PermissionRoute>
+        ),
+      },
+      {
+        path: "calls/:id/live",
+        element: (
+          <PermissionRoute permission="call.join">
+            <ConsultationRoomPage />
           </PermissionRoute>
         ),
       },

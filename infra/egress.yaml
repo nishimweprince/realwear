@@ -1,0 +1,6 @@
+log_level: info
+insecure: true
+redis:
+  address: redis:6379
+session_limits:
+  file_output_max_duration: 4h

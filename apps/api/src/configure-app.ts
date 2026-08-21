@@ -32,7 +32,7 @@ export function configureApp(
   if (options.swagger) {
     const swaggerConfig = new DocumentBuilder()
       .setTitle('Virtual Consultation Platform API')
-      .setDescription('Phase 1 administrative control plane')
+      .setDescription('Administrative control plane and Phase 2 communication')
       .setVersion('1.0')
       .addBearerAuth()
       .build();

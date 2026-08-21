@@ -1,17 +1,18 @@
 @import "tailwindcss";
 
 @theme {
-  --font-display: "Barlow Condensed", sans-serif;
-  --font-body: "Source Sans 3", sans-serif;
-  --font-mono: "IBM Plex Mono", monospace;
+  --font-sans: "DM Sans", sans-serif;
 }
 
 :root {
-  font-family: "Source Sans 3", sans-serif;
+  font-family: "DM Sans", sans-serif;
   color: #173b57;
   background: #f6f9fb;
   font-synthesis: none;
   text-rendering: optimizeLegibility;
+  /* One family carries every role, so numerals are kept tabular to hold
+     identifiers, timestamps, and counts in column. */
+  font-variant-numeric: tabular-nums;
   --field: #f6f9fb;
   --paper: #ffffff;
   --optical: #173b57;
@@ -50,6 +51,21 @@ textarea {
   font: inherit;
 }
 
+/* Preformatted and code elements default to a monospace stack; the family is
+   overridden here without the shorthand so their type scale still applies. */
+pre,
+code,
+kbd,
+samp {
+  font-family: inherit;
+}
+
+/* The browser reset drops text-transform on buttons, which otherwise splits a
+   sortable column header from the plain ones beside it. */
+button {
+  text-transform: inherit;
+}
+
 button,
 a {
   -webkit-tap-highlight-color: transparent;
@@ -82,11 +98,8 @@ button:disabled,
 }
 
 .equipment-label {
-  font-family: "IBM Plex Mono", monospace;
-  font-size: 0.625rem;
-  font-weight: 400;
-  letter-spacing: 0.11em;
-  line-height: 1;
+  font-size: 0.6875rem;
+  font-weight: 500;
   text-transform: uppercase;
 }
 
@@ -104,15 +117,9 @@ button:disabled,
   border-bottom: 1px solid var(--rule);
   background: #f9fbfc;
   color: var(--slate);
-  font-family: "IBM Plex Mono", monospace;
-  font-size: 0.625rem;
-  font-weight: 400;
-  letter-spacing: 0.11em;
+  font-size: 0.6875rem;
+  font-weight: 500;
   text-transform: uppercase;
-}
-
-.mono {
-  font-family: "IBM Plex Mono", monospace;
 }
 
 .rail-node {

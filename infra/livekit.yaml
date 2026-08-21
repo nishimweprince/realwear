@@ -1,0 +1,28 @@
+port: 7880
+bind_addresses:
+  - "0.0.0.0"
+rtc:
+  tcp_port: 7881
+  port_range_start: 50000
+  port_range_end: 50100
+  use_external_ip: false
+  turn_servers:
+    - host: localhost
+      port: 3478
+      protocol: udp
+      secret: p2-local-turn-secret-061f250f47df0f4475645f2939092050
+      ttl: 3600
+redis:
+  address: redis:6379
+keys:
+  fieldline_dev: p2-local-livekit-secret-4d8ea089126c9dfb7c944bce5f498bc7
+webhook:
+  api_key: fieldline_dev
+  urls:
+    - http://api:3000/api/v1/media/webhooks
+room:
+  empty_timeout: 300
+  departure_timeout: 30
+logging:
+  level: info
+  json: true

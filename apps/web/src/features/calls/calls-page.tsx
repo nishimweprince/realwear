@@ -1,20 +1,42 @@
 import type { ColumnDef } from "@tanstack/react-table";
-import { Eye, Video } from "lucide-react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  Check,
+  Eye,
+  Headphones,
+  Image,
+  Plus,
+  Radio,
+  ShieldCheck,
+  UserRound,
+  Video,
+} from "lucide-react";
 import { useMemo, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
+import { api, apiErrorMessage } from "../../api/client";
 import { usePageQuery } from "../../api/queries";
-import type { Call } from "../../api/types";
+import type {
+  Call,
+  CallConnectionResponse,
+  PageResponse,
+  User,
+} from "../../api/types";
 import { DataTable } from "../../components/data-table/data-table";
 import { useTableState } from "../../components/data-table/use-table-state";
 import { PageHeader } from "../../components/layout/page-header";
+import { Can } from "../../components/permissions/can";
 import { Badge } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
+import { Dialog, DialogContent } from "../../components/ui/dialog";
 import { Select } from "../../components/ui/select";
+import { useAuth } from "../auth/auth-context";
+import { cn } from "../../lib/utils";
 import { formatDate, formatDuration } from "../../lib/utils";
 
 export function CallsPage() {
   const [state, setState] = useTableState("createdAt:desc");
   const [status, setStatus] = useState("");
+  const [startOpen, setStartOpen] = useState(false);
   const calls = usePageQuery<Call>(
     "calls",
     "/calls",
@@ -35,7 +57,7 @@ export function CallsPage() {
               <div className="font-medium capitalize">
                 {row.original.mode} consultation
               </div>
-              <div className="mono mt-0.5 text-[11px] text-[#667987]">
+              <div className="mt-0.5 text-[11px] text-[#667987]">
                 {row.original.id.slice(0, 8).toUpperCase()}
               </div>
             </div>
@@ -51,7 +73,7 @@ export function CallsPage() {
         accessorKey: "startedAt",
         header: "Started",
         cell: ({ getValue }) => (
-          <span className="mono text-xs text-[#667987]">
+          <span className="text-xs text-[#667987]">
             {formatDate(getValue<string | null>())}
           </span>
         ),
@@ -61,7 +83,7 @@ export function CallsPage() {
         header: "Duration",
         enableSorting: false,
         cell: ({ row }) => (
-          <span className="mono text-xs">
+          <span className="text-xs">
             {formatDuration(row.original.startedAt, row.original.endedAt)}
           </span>
         ),
@@ -71,9 +93,7 @@ export function CallsPage() {
         header: "People",
         enableSorting: false,
         cell: ({ row }) => (
-          <span className="mono text-xs">
-            {row.original.participantCount ?? 0}
-          </span>
+          <span className="text-xs">{row.original.participantCount ?? 0}</span>
         ),
       },
       {
@@ -101,9 +121,17 @@ export function CallsPage() {
   return (
     <div className="space-y-6">
       <PageHeader
-        eyebrow="Business record"
-        title="Call history"
-        description="Review consultation status, participants, and future Cloudinary-backed asset records. Calls remain read-only in Phase 1."
+        eyebrow="Communication workspace"
+        title="Consultations"
+        description="Start secure same-organization sessions, monitor their lifecycle, and review permission-gated evidence."
+        actions={
+          <Can permission="call.create">
+            <Button onClick={() => setStartOpen(true)}>
+              <Plus size={16} />
+              Start consultation
+            </Button>
+          </Can>
+        }
       />
       <DataTable
         data={calls.data?.data ?? []}
@@ -116,7 +144,7 @@ export function CallsPage() {
         onRetry={() => void calls.refetch()}
         searchPlaceholder="Search calls"
         emptyTitle="No call history"
-        emptyDescription="Call records will appear here after communication workflows are enabled."
+        emptyDescription="Start a consultation with a teammate to create the first call record."
         toolbar={
           <div className="flex items-center gap-2 text-[13px] text-[#667987]">
             <span>Status</span>
@@ -135,6 +163,244 @@ export function CallsPage() {
           </div>
         }
       />
+      <Dialog open={startOpen} onOpenChange={setStartOpen}>
+        <StartConsultationDialog onStarted={() => setStartOpen(false)} />
+      </Dialog>
     </div>
+  );
+}
+
+type StartCallForm = {
+  mode: "audio" | "video";
+  recordingMode: "off" | "screenshots" | "full";
+  invitedUserIds: string[];
+  consentAcknowledged: boolean;
+};
+
+function StartConsultationDialog({ onStarted }: { onStarted: () => void }) {
+  const { user: sessionUser } = useAuth();
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const [form, setForm] = useState<StartCallForm>({
+    mode: "video",
+    recordingMode: "off",
+    invitedUserIds: [],
+    consentAcknowledged: false,
+  });
+  const users = useQuery({
+    queryKey: ["eligible-call-users"],
+    queryFn: async () =>
+      (
+        await api.get<PageResponse<User>>("/users", {
+          params: { page: 1, pageSize: 100, sort: "lastName:asc" },
+        })
+      ).data,
+  });
+  const eligibleUsers = (users.data?.data ?? []).filter(
+    (user) => user.status === "active" && user.id !== sessionUser?.id,
+  );
+  const create = useMutation({
+    mutationFn: async () =>
+      (await api.post<CallConnectionResponse>("/calls", form)).data,
+    onSuccess: ({ call }) => {
+      void queryClient.invalidateQueries({ queryKey: ["calls"] });
+      onStarted();
+      navigate(`/calls/${call.id}/live`);
+    },
+  });
+  const canSubmit =
+    form.invitedUserIds.length > 0 &&
+    form.consentAcknowledged &&
+    !create.isPending;
+
+  function toggleInvite(id: string) {
+    setForm((current) => ({
+      ...current,
+      invitedUserIds: current.invitedUserIds.includes(id)
+        ? current.invitedUserIds.filter((value) => value !== id)
+        : [...current.invitedUserIds, id],
+    }));
+  }
+
+  return (
+    <DialogContent
+      title="Start a consultation"
+      description="Invite active teammates in your organization. External device endpoints are introduced in the next delivery phase."
+      className="max-w-2xl"
+    >
+      <form
+        className="space-y-6 p-5"
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (canSubmit) create.mutate();
+        }}
+      >
+        <fieldset>
+          <legend className="text-[13px] font-medium text-[#28475e]">
+            Consultation channel
+          </legend>
+          <div className="mt-2 grid gap-2 sm:grid-cols-2">
+            {(
+              [
+                ["video", Video, "Camera and microphone"],
+                ["audio", Headphones, "Microphone only"],
+              ] as const
+            ).map(([value, Icon, description]) => (
+              <button
+                key={value}
+                type="button"
+                aria-pressed={form.mode === value}
+                onClick={() =>
+                  setForm((current) => ({ ...current, mode: value }))
+                }
+                className={cn(
+                  "flex cursor-pointer items-center gap-3 rounded-lg border p-3 text-left transition-colors",
+                  form.mode === value
+                    ? "border-[#3f7ca6] bg-[#edf5f8] ring-1 ring-[#3f7ca6]"
+                    : "border-[#c7d5de] bg-white hover:bg-[#f6f9fb]",
+                )}
+              >
+                <span className="grid size-9 place-items-center rounded-md bg-white text-[#3f7ca6] ring-1 ring-[#d7e1e8]">
+                  <Icon size={17} />
+                </span>
+                <span>
+                  <span className="block text-[13px] font-medium capitalize text-[#173b57]">
+                    {value}
+                  </span>
+                  <span className="text-[11px] text-[#667987]">
+                    {description}
+                  </span>
+                </span>
+              </button>
+            ))}
+          </div>
+        </fieldset>
+
+        <fieldset>
+          <legend className="text-[13px] font-medium text-[#28475e]">
+            Evidence capture
+          </legend>
+          <div className="mt-2 grid gap-2 sm:grid-cols-3">
+            {(
+              [
+                ["off", ShieldCheck, "No media saved"],
+                ["screenshots", Image, "Manual stills"],
+                ["full", Radio, "Full recording"],
+              ] as const
+            ).map(([value, Icon, description]) => (
+              <button
+                key={value}
+                type="button"
+                aria-pressed={form.recordingMode === value}
+                onClick={() =>
+                  setForm((current) => ({
+                    ...current,
+                    recordingMode: value,
+                  }))
+                }
+                className={cn(
+                  "cursor-pointer rounded-lg border p-3 text-left transition-colors",
+                  form.recordingMode === value
+                    ? "border-[#3f7ca6] bg-[#edf5f8] ring-1 ring-[#3f7ca6]"
+                    : "border-[#c7d5de] hover:bg-[#f6f9fb]",
+                )}
+              >
+                <Icon size={16} className="text-[#3f7ca6]" />
+                <span className="mt-2 block text-[12px] font-medium capitalize text-[#173b57]">
+                  {value}
+                </span>
+                <span className="text-[10px] text-[#667987]">
+                  {description}
+                </span>
+              </button>
+            ))}
+          </div>
+        </fieldset>
+
+        <fieldset>
+          <legend className="flex items-center gap-2 text-[13px] font-medium text-[#28475e]">
+            <UserRound size={15} /> Invite teammates
+          </legend>
+          <div className="mt-2 max-h-44 overflow-y-auto rounded-lg border border-[#c7d5de]">
+            {users.isPending ? (
+              <p className="p-4 text-[12px] text-[#667987]">
+                Loading available teammates…
+              </p>
+            ) : users.isError ? (
+              <p className="p-4 text-[12px] text-[#874343]">
+                Teammates could not be loaded.
+              </p>
+            ) : eligibleUsers.length === 0 ? (
+              <p className="p-4 text-[12px] text-[#667987]">
+                No other active users are available. Activate a teammate before
+                starting a consultation.
+              </p>
+            ) : (
+              eligibleUsers.map((user) => {
+                const selected = form.invitedUserIds.includes(user.id);
+                return (
+                  <button
+                    key={user.id}
+                    type="button"
+                    aria-pressed={selected}
+                    onClick={() => toggleInvite(user.id)}
+                    className="flex w-full cursor-pointer items-center gap-3 border-b border-[#e1e8ed] px-3 py-2.5 text-left last:border-0 hover:bg-[#f6f9fb]"
+                  >
+                    <span
+                      className={cn(
+                        "grid size-5 place-items-center rounded border",
+                        selected
+                          ? "border-[#3f7ca6] bg-[#3f7ca6] text-white"
+                          : "border-[#b8c8d3] bg-white text-transparent",
+                      )}
+                    >
+                      <Check size={13} />
+                    </span>
+                    <span className="min-w-0">
+                      <span className="block text-[13px] font-medium text-[#173b57]">
+                        {user.firstName} {user.lastName}
+                      </span>
+                      <span className="block truncate text-[11px] text-[#667987]">
+                        {user.email}
+                      </span>
+                    </span>
+                  </button>
+                );
+              })
+            )}
+          </div>
+        </fieldset>
+
+        <label className="flex cursor-pointer items-start gap-3 rounded-lg border border-[#d8c7a8] bg-[#fbf6ed] p-3">
+          <input
+            type="checkbox"
+            checked={form.consentAcknowledged}
+            onChange={(event) =>
+              setForm((current) => ({
+                ...current,
+                consentAcknowledged: event.target.checked,
+              }))
+            }
+            className="mt-0.5 size-4 accent-[#3f7ca6]"
+          />
+          <span className="text-[11px] leading-5 text-[#624f30]">
+            I have confirmed that participants understand this consultation’s
+            <strong className="font-medium"> {form.recordingMode}</strong>{" "}
+            capture setting and consent to it.
+          </span>
+        </label>
+
+        {create.isError && (
+          <p role="alert" className="text-[12px] text-[#874343]">
+            {apiErrorMessage(create.error)}
+          </p>
+        )}
+        <div className="flex justify-end gap-2 border-t border-[#e1e8ed] pt-4">
+          <Button type="submit" disabled={!canSubmit}>
+            {create.isPending ? "Opening room…" : "Open consultation room"}
+          </Button>
+        </div>
+      </form>
+    </DialogContent>
   );
 }

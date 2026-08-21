@@ -21,10 +21,10 @@ export function ConfirmationDialog({
       <AlertDialog.Portal>
         <AlertDialog.Overlay className="fixed inset-0 z-40 bg-[#173b57]/35" />
         <AlertDialog.Content className="fixed left-1/2 top-1/2 z-50 w-[calc(100%-2rem)] max-w-md -translate-x-1/2 -translate-y-1/2 rounded-lg border border-[#c7d5de] bg-white p-5 shadow-[0_24px_80px_rgba(23,59,87,.14)]">
-          <AlertDialog.Title className="font-display text-xl font-medium text-[#173b57]">
+          <AlertDialog.Title className="text-xl font-medium text-[#173b57]">
             {title}
           </AlertDialog.Title>
-          <AlertDialog.Description className="mt-2 text-[13px] leading-5 text-[#667987]">
+          <AlertDialog.Description className="mt-2 text-[13px] text-[#667987]">
             {description}
           </AlertDialog.Description>
           <div className="mt-6 flex justify-end gap-2">

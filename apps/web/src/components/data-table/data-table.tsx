@@ -226,7 +226,7 @@ export function DataTable<T>({
               className="h-8 w-[68px] px-2"
             />
           </div>
-          <span className="mono text-xs">
+          <span className="text-xs">
             {meta?.page ?? 1} / {Math.max(meta?.pageCount ?? 1, 1)}
           </span>
           <Button

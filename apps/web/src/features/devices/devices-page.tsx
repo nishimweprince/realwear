@@ -79,7 +79,7 @@ export function DevicesPage() {
             </div>
             <div>
               <div className="font-medium">{row.original.label}</div>
-              <div className="mono mt-0.5 text-[11px] text-[#667987]">
+              <div className="mt-0.5 text-[11px] text-[#667987]">
                 {row.original.identifier}
               </div>
             </div>
@@ -108,7 +108,7 @@ export function DevicesPage() {
         accessorKey: "lastSeenAt",
         header: "Last seen",
         cell: ({ getValue }) => (
-          <span className="mono text-xs text-[#667987]">
+          <span className="text-xs text-[#667987]">
             {formatDate(getValue<string | null>())}
           </span>
         ),

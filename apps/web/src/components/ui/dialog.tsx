@@ -27,7 +27,7 @@ export function DialogContent({
         )}
       >
         <header className="border-b border-[#d7e1e8] px-5 py-4 pr-14">
-          <DialogPrimitive.Title className="font-display text-xl font-medium text-[#173b57]">
+          <DialogPrimitive.Title className="text-xl font-medium text-[#173b57]">
             {title}
           </DialogPrimitive.Title>
           {description && (

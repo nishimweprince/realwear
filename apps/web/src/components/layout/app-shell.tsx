@@ -16,6 +16,7 @@ import { NavLink, Outlet } from "react-router-dom";
 import { useState } from "react";
 import { cn, initials } from "../../lib/utils";
 import { useAuth } from "../../features/auth/auth-context";
+import { InvitationCenter } from "../../features/calls/invitation-center";
 import { Button } from "../ui/button";
 
 const navigation = [
@@ -42,7 +43,7 @@ const navigation = [
   },
   {
     to: "/calls",
-    label: "Call history",
+    label: "Consultations",
     icon: History,
     permission: "call.view",
   },
@@ -65,12 +66,10 @@ function ProductMark() {
     <div className="flex items-center gap-3">
       <div className="relative grid size-8 place-items-center rounded-md border border-[#7391a5] text-white">
         <span className="absolute -right-1 top-1/2 h-px w-2 bg-[#83b6c3]" />
-        <span className="font-display text-base font-medium">VC</span>
+        <span className="text-base font-medium">VC</span>
       </div>
       <div>
-        <div className="font-display text-lg font-medium leading-none text-white">
-          FIELDLINE
-        </div>
+        <div className="text-lg font-medium text-white">FIELDLINE</div>
         <div className="equipment-label mt-1 text-[#9eabc0]">Control plane</div>
       </div>
     </div>
@@ -149,7 +148,7 @@ function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
         <div className="mt-1 truncate text-[13px] font-normal text-white">
           {user?.organizationName}
         </div>
-        <div className="mono mt-0.5 text-[10px] text-[#aec3d0]">
+        <div className="mt-0.5 text-[11px] text-[#aec3d0]">
           {user?.organizationSlug}
         </div>
       </div>
@@ -200,7 +199,7 @@ export function AppShell() {
       <main className="min-h-screen lg:pl-[248px]">
         <div className="hidden h-11 items-center justify-between border-b border-[#d7e1e8] bg-white px-7 lg:flex">
           <span className="equipment-label text-[#667987]">
-            Administrative control plane · Phase 1
+            Secure field consultation workspace
           </span>
           <span className="flex items-center gap-2 text-[11px] text-[#667987]">
             <span className="size-2 rounded-full bg-[#4f8795]" aria-hidden />
@@ -208,6 +207,7 @@ export function AppShell() {
           </span>
         </div>
         <div className="mx-auto w-full max-w-[1480px] px-4 py-5 sm:px-6 sm:py-7 lg:px-8">
+          <InvitationCenter />
           <Outlet />
         </div>
       </main>
@@ -218,9 +218,7 @@ export function AppShell() {
 function ProductMarkMobile() {
   return (
     <div>
-      <div className="font-display text-lg font-medium leading-none text-[#173b57]">
-        FIELDLINE
-      </div>
+      <div className="text-lg font-medium text-[#173b57]">FIELDLINE</div>
       <div className="equipment-label mt-1 text-[#667987]">Control plane</div>
     </div>
   );

@@ -144,7 +144,7 @@ export function RolesPage() {
                         </span>
                       )}
                     </span>
-                    <span className="mt-0.5 block text-[11px] leading-4 text-[#667987]">
+                    <span className="mt-0.5 block text-[11px] text-[#667987]">
                       {role.permissions.length} permissions
                     </span>
                   </span>
@@ -160,7 +160,7 @@ export function RolesPage() {
                   <div className="equipment-label text-[#667987]">
                     Permission matrix
                   </div>
-                  <h2 className="mt-2 font-display text-xl font-medium text-[#173b57]">
+                  <h2 className="mt-2 text-xl font-medium text-[#173b57]">
                     {selectedRole.name}
                   </h2>
                   <p className="mt-1 max-w-xl text-[13px] text-[#667987]">
@@ -207,7 +207,7 @@ export function RolesPage() {
                     key={resource}
                     className="rounded-md border border-[#d7e1e8] bg-white p-3"
                   >
-                    <h3 className="font-display text-base font-medium capitalize text-[#173b57]">
+                    <h3 className="text-base font-medium capitalize text-[#173b57]">
                       {resource.replace(/([A-Z])/g, " $1")}
                     </h3>
                     <div className="mt-2 space-y-1.5">
@@ -254,7 +254,7 @@ export function RolesPage() {
                               <span className="block text-[13px] font-normal capitalize text-[#173b57]">
                                 {permission.action}
                               </span>
-                              <span className="mono mt-0.5 block truncate text-[10px] text-[#667987]">
+                              <span className="mt-0.5 block truncate text-[11px] text-[#667987]">
                                 {permission.key}
                               </span>
                             </span>

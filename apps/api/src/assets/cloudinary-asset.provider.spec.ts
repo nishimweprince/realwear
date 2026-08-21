@@ -31,6 +31,16 @@ describe('CloudinaryAssetProvider', () => {
       deliveryType: 'authenticated',
     });
     expect(result.signature).not.toContain('test-secret');
+    expect(result.signature).toBe(
+      cloudinary.utils.api_sign_request(
+        {
+          public_id: 'organizations/org-1/calls/call-1/asset-1',
+          timestamp: 1_700_000_000,
+          type: 'authenticated',
+        },
+        'test-secret',
+      ),
+    );
     now.mockRestore();
   });
 

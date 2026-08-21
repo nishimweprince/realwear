@@ -89,8 +89,37 @@ export interface Call extends EntityBase {
   startedAt: string | null;
   endedAt: string | null;
   endReason: string | null;
+  consentAcknowledged: boolean;
   participantCount?: number;
   assetCount?: number;
+}
+
+export interface MediaConnection {
+  token: string;
+  url: string;
+  roomName: string;
+  identity: string;
+  provider: "fake" | "livekit";
+  expiresAt: string;
+}
+
+export interface CallConnectionResponse {
+  call: Call;
+  connection: MediaConnection;
+}
+
+export interface CallInvitation extends EntityBase {
+  callId: string;
+  invitedUserId: string;
+  status: "invited" | "accepted" | "declined" | "expired";
+  expiresAt: string;
+  respondedAt: string | null;
+  call: Call;
+  host: {
+    id: string;
+    firstName: string;
+    lastName: string;
+  } | null;
 }
 
 export interface CallParticipant {
@@ -102,6 +131,9 @@ export interface CallParticipant {
   joinedAt: string | null;
   leftAt: string | null;
   role: "host" | "participant" | "observer";
+  displayName: string;
+  mediaIdentity: string | null;
+  mediaParticipantSid: string | null;
 }
 
 export interface CallAsset {
@@ -111,7 +143,31 @@ export interface CallAsset {
   format: string | null;
   sizeBytes: string | null;
   capturedAt: string | null;
+  capturedByUserId: string | null;
   status: "pending" | "ready" | "failed" | "deleted";
+  metadata: Record<string, unknown>;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface AssetAccess {
+  url: string;
+  expiresAt: string;
+}
+
+export interface ScreenshotUpload {
+  cloudName: string;
+  apiKey: string;
+  timestamp: number;
+  signature: string;
+  publicId: string;
+  resourceType: "image";
+  deliveryType: "authenticated";
+}
+
+export interface ScreenshotRequest {
+  asset: CallAsset;
+  upload: ScreenshotUpload;
 }
 
 export interface AuditLog {

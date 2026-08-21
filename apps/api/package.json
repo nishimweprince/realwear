@@ -1,8 +1,8 @@
 {
-  "name": "@consultation/api",
+  "name": "@realwear/api",
   "version": "0.0.1",
   "description": "",
-  "author": "",
+  "author": "Nishimwe Prince",
   "private": true,
   "license": "UNLICENSED",
   "scripts": {
@@ -12,6 +12,8 @@
     "start:dev": "nest start --watch",
     "start:debug": "nest start --debug --watch",
     "start:prod": "node dist/main",
+    "start:worker": "node dist/worker",
+    "start:worker:dev": "ts-node -r tsconfig-paths/register src/worker.ts",
     "lint": "eslint \"{src,test}/**/*.ts\"",
     "lint:fix": "npm run lint -- --fix",
     "typecheck": "tsc --noEmit",
@@ -26,8 +28,8 @@
     "test:e2e": "jest --config ./test/jest-e2e.json --runInBand"
   },
   "dependencies": {
-    "@nestjs/config": "^4.0.2",
     "@nestjs/common": "^11.0.1",
+    "@nestjs/config": "^4.0.2",
     "@nestjs/core": "^11.0.1",
     "@nestjs/jwt": "^11.0.1",
     "@nestjs/passport": "^11.0.5",
@@ -40,6 +42,7 @@
     "cloudinary": "^2.7.0",
     "cookie-parser": "^1.4.7",
     "helmet": "^8.1.0",
+    "livekit-server-sdk": "^2.18.0",
     "nestjs-pino": "^4.4.1",
     "passport": "^0.7.0",
     "passport-jwt": "^4.0.1",
@@ -55,8 +58,8 @@
     "@nestjs/cli": "^11.0.0",
     "@nestjs/schematics": "^11.0.0",
     "@nestjs/testing": "^11.0.1",
-    "@types/express": "^5.0.0",
     "@types/cookie-parser": "^1.4.9",
+    "@types/express": "^5.0.0",
     "@types/jest": "^30.0.0",
     "@types/node": "^24.0.0",
     "@types/passport-jwt": "^4.0.1",

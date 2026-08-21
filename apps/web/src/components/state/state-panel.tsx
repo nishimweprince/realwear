@@ -29,10 +29,8 @@ export function EmptyState({
     <div className="grid min-h-56 place-items-center px-5 py-10 text-center">
       <div className="max-w-sm">
         <Inbox className="mx-auto text-[#667987]" aria-hidden />
-        <h3 className="mt-3 font-display text-lg font-medium">{title}</h3>
-        <p className="mt-1 text-[13px] leading-5 text-[#667987]">
-          {description}
-        </p>
+        <h3 className="mt-3 text-lg font-medium">{title}</h3>
+        <p className="mt-1 text-[13px] text-[#667987]">{description}</p>
         {action && <div className="mt-4">{action}</div>}
       </div>
     </div>
@@ -52,10 +50,8 @@ export function ErrorState({
     <div className="grid min-h-56 place-items-center px-5 py-10 text-center">
       <div className="max-w-sm">
         <AlertTriangle className="mx-auto text-[#a54b4b]" aria-hidden />
-        <h3 className="mt-3 font-display text-lg font-medium">{title}</h3>
-        <p className="mt-1 text-[13px] leading-5 text-[#667987]">
-          {description}
-        </p>
+        <h3 className="mt-3 text-lg font-medium">{title}</h3>
+        <p className="mt-1 text-[13px] text-[#667987]">{description}</p>
         {onRetry && (
           <Button className="mt-4" variant="secondary" onClick={onRetry}>
             Try again
@@ -71,10 +67,10 @@ export function PermissionDeniedState() {
     <div className="grid min-h-56 place-items-center px-5 py-10 text-center">
       <div className="max-w-sm">
         <LockKeyhole className="mx-auto text-[#667987]" aria-hidden />
-        <h3 className="mt-3 font-display text-lg font-medium">
+        <h3 className="mt-3 text-lg font-medium">
           This area needs another permission
         </h3>
-        <p className="mt-1 text-[13px] leading-5 text-[#667987]">
+        <p className="mt-1 text-[13px] text-[#667987]">
           Ask an organization administrator to update your role if you need
           access.
         </p>

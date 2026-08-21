@@ -59,10 +59,21 @@ export class FakeAssetProvider implements AssetProvider {
     });
   }
 
-  deleteAsset(input: DeleteAssetRequest): Promise<void> {
+  uploadChunkedStream(
+    stream: Readable,
+    input: SignedUploadRequest,
+    chunkSizeBytes: number,
+  ): Promise<ServerUploadResult> {
+    void chunkSizeBytes;
+    return this.uploadStream(stream, input);
+  }
+
+  deleteAsset(
+    input: DeleteAssetRequest,
+  ): Promise<'deleted' | 'already_absent'> {
     this.assertAvailable();
     this.deleted.push(input);
-    return Promise.resolve();
+    return Promise.resolve('deleted');
   }
 
   private publicId(input: SignedUploadRequest) {

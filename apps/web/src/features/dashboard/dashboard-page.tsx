@@ -49,7 +49,7 @@ export function DashboardPage() {
             <div>
               <h2
                 id="readiness-title"
-                className="font-display text-xl font-medium text-[#173b57]"
+                className="text-xl font-medium text-[#173b57]"
               >
                 Route to ready
               </h2>
@@ -100,10 +100,10 @@ export function DashboardPage() {
                     <p className="equipment-label text-[#825513]">
                       {readiness.data.nextAction.label} needs attention
                     </p>
-                    <h2 className="mt-2 font-display text-xl font-medium">
+                    <h2 className="mt-2 text-xl font-medium">
                       {readiness.data.nextAction.action}
                     </h2>
-                    <p className="mt-1 text-[13px] leading-5 text-[#667987]">
+                    <p className="mt-1 text-[13px] text-[#667987]">
                       {readiness.data.nextAction.evidence}
                     </p>
                   </div>
@@ -125,10 +125,10 @@ export function DashboardPage() {
                     <p className="equipment-label text-[#246d7e]">
                       Control plane ready
                     </p>
-                    <h2 className="mt-2 font-display text-xl font-medium">
+                    <h2 className="mt-2 text-xl font-medium">
                       Setup checks are complete
                     </h2>
-                    <p className="mt-1 text-[13px] leading-5 text-[#667987]">
+                    <p className="mt-1 text-[13px] text-[#667987]">
                       People, permissions, contacts, and devices are
                       represented. Communication features arrive in Phase 2.
                     </p>
@@ -146,9 +146,7 @@ export function DashboardPage() {
           <div className="panel-label">Audit feed</div>
           <div className="p-5">
             <div className="flex items-center justify-between gap-3">
-              <h2 className="font-display text-xl font-medium">
-                Recent operations
-              </h2>
+              <h2 className="text-xl font-medium">Recent operations</h2>
               <Link
                 to="/audit"
                 className="text-[13px] font-normal text-[#3f7ca6] hover:underline"
@@ -172,7 +170,7 @@ export function DashboardPage() {
                       <p className="truncate text-[13px] font-normal">
                         {entry.action.replaceAll(".", " ")}
                       </p>
-                      <p className="mono mt-1 truncate text-[11px] text-[#667987]">
+                      <p className="mt-1 truncate text-[11px] text-[#667987]">
                         {entry.targetType} · {formatDate(entry.createdAt)}
                       </p>
                     </div>
@@ -198,7 +196,7 @@ function ReadinessRail({ readiness }: { readiness: Readiness }) {
         >
           <span
             className={cn(
-              "relative z-10 grid size-[34px] place-items-center rounded-full border bg-white font-mono text-[11px] font-normal",
+              "relative z-10 grid size-[34px] place-items-center rounded-full border bg-white text-[11px] font-medium",
               stage.complete
                 ? "border-[#4f8795] bg-[#e5f4f6] text-[#246d7e]"
                 : "border-[#a8742a] bg-[#fff5e5] text-[#825513]",
@@ -214,10 +212,8 @@ function ReadinessRail({ readiness }: { readiness: Readiness }) {
             )}
           </span>
           <div className="pr-3 md:mt-3">
-            <h3 className="font-display text-base font-medium">
-              {stage.label}
-            </h3>
-            <p className="mt-1 min-h-10 text-[11px] leading-4 text-[#667987]">
+            <h3 className="text-base font-medium">{stage.label}</h3>
+            <p className="mt-1 min-h-10 text-[11px] text-[#667987]">
               {stage.evidence}
             </p>
             <Link

@@ -11,7 +11,7 @@ const tones: Record<string, string> = {
   pending: "border-[#dac49f] bg-[#fbf6ed] text-[#765a2b]",
   disabled: "border-[#dababa] bg-[#fbf1f1] text-[#874343]",
   failed: "border-[#dababa] bg-[#fbf1f1] text-[#874343]",
-  offline: "border-[#c7d5de] bg-[#f6f9fb] text-[#435d70]",
+  offline: "border-[#dababa] bg-[#fbf1f1] text-[#874343]",
 };
 
 export function Badge({

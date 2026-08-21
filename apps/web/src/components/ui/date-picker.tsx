@@ -1,8 +1,15 @@
 import * as Popover from "@radix-ui/react-popover";
 import { format, isValid, parseISO } from "date-fns";
 import { CalendarDays, X } from "lucide-react";
-import { useState } from "react";
-import { DayFlag, DayPicker, SelectionState, UI } from "react-day-picker";
+import { useState, type ChangeEvent } from "react";
+import {
+  DayFlag,
+  DayPicker,
+  SelectionState,
+  UI,
+  type DropdownProps,
+} from "react-day-picker";
+import { Select } from "./select";
 
 function parseDate(value: string) {
   if (!value) return undefined;
@@ -10,19 +17,62 @@ function parseDate(value: string) {
   return isValid(date) ? date : undefined;
 }
 
+function CalendarDropdown({
+  options = [],
+  value,
+  onChange,
+  disabled,
+  className,
+  "aria-label": ariaLabel,
+}: DropdownProps) {
+  return (
+    <Select
+      value={String(value)}
+      onValueChange={(next) => {
+        onChange?.({
+          target: { value: next },
+        } as ChangeEvent<HTMLSelectElement>);
+      }}
+      options={options.map((option) => ({
+        value: String(option.value),
+        label: option.label,
+        disabled: option.disabled,
+      }))}
+      ariaLabel={ariaLabel}
+      disabled={disabled}
+      className={className}
+    />
+  );
+}
+
 export function DatePicker({
   value,
   onValueChange,
   placeholder = "Choose a date",
   ariaLabel,
+  min,
+  max,
 }: {
   value: string;
   onValueChange: (value: string) => void;
   placeholder?: string;
   ariaLabel?: string;
+  min?: string;
+  max?: string;
 }) {
   const selected = parseDate(value);
+  const minDate = parseDate(min ?? "");
+  const maxDate = parseDate(max ?? "");
   const [open, setOpen] = useState(false);
+  const disabled =
+    minDate && maxDate
+      ? [{ before: minDate }, { after: maxDate }]
+      : minDate
+        ? { before: minDate }
+        : maxDate
+          ? { after: maxDate }
+          : undefined;
+
   return (
     <Popover.Root open={open} onOpenChange={setOpen}>
       <div className="relative">
@@ -54,11 +104,28 @@ export function DatePicker({
           align="start"
           sideOffset={5}
           className="z-[70] rounded-md border border-[#c7d5de] bg-white p-3 shadow-[0_12px_32px_rgba(23,59,87,.14)]"
+          onInteractOutside={(event) => {
+            if (
+              event.target instanceof Element &&
+              event.target.closest('[data-ui="select-content"]')
+            ) {
+              event.preventDefault();
+            }
+          }}
         >
           <DayPicker
             mode="single"
             selected={selected}
             defaultMonth={selected}
+            captionLayout="dropdown"
+            navLayout="around"
+            startMonth={minDate}
+            endMonth={maxDate}
+            disabled={disabled}
+            formatters={{
+              formatMonthDropdown: (month) => format(month, "MMM"),
+            }}
+            components={{ Dropdown: CalendarDropdown }}
             onSelect={(date) => {
               onValueChange(date ? format(date, "yyyy-MM-dd") : "");
               setOpen(false);
@@ -66,19 +133,21 @@ export function DatePicker({
             classNames={{
               [UI.Root]: "text-[13px] text-[#173b57]",
               [UI.Months]: "relative",
-              [UI.Month]: "space-y-2",
-              [UI.MonthCaption]: "flex h-8 items-center justify-center",
-              [UI.CaptionLabel]: "font-medium",
+              [UI.Month]: "relative space-y-2",
+              [UI.MonthCaption]: "flex h-8 items-center justify-center px-9",
+              [UI.Dropdowns]: "flex items-center justify-center gap-1.5",
+              [UI.MonthsDropdown]: "h-8 w-[4.5rem] px-2",
+              [UI.YearsDropdown]: "h-8 w-[4.75rem] px-2",
               [UI.Nav]: "absolute inset-x-0 top-0 flex justify-between",
               [UI.PreviousMonthButton]:
-                "grid size-8 cursor-pointer place-items-center rounded-md border border-[#d7e1e8] hover:bg-[#eaf2f7]",
+                "absolute left-0 top-0 grid size-8 cursor-pointer place-items-center rounded-md border border-[#d7e1e8] hover:bg-[#eaf2f7] aria-disabled:pointer-events-none aria-disabled:opacity-35",
               [UI.NextMonthButton]:
-                "grid size-8 cursor-pointer place-items-center rounded-md border border-[#d7e1e8] hover:bg-[#eaf2f7]",
-              [UI.Chevron]: "size-4 fill-[#667987]",
+                "absolute right-0 top-0 grid size-8 cursor-pointer place-items-center rounded-md border border-[#d7e1e8] hover:bg-[#eaf2f7] aria-disabled:pointer-events-none aria-disabled:opacity-35",
+              [UI.Chevron]: "size-3.5 fill-[#667987]",
               [UI.MonthGrid]: "border-collapse",
               [UI.Weekdays]: "text-[#667987]",
               [UI.Weekday]:
-                "size-9 text-center text-[10px] font-normal uppercase",
+                "size-9 text-center text-[11px] font-normal uppercase",
               [UI.Week]: "mt-1",
               [UI.Day]: "size-9 p-0 text-center",
               [UI.DayButton]:

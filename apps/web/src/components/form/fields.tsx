@@ -1,5 +1,7 @@
 import * as Label from "@radix-ui/react-label";
 import * as Switch from "@radix-ui/react-switch";
+import { Eye, EyeOff } from "lucide-react";
+import { useState } from "react";
 import {
   Controller,
   useFormContext,
@@ -18,10 +20,10 @@ interface FieldProps<T extends FieldValues> {
 }
 
 const controlClass =
-  "mt-1.5 min-h-9 w-full rounded-md border border-[#b8c8d3] bg-white px-3 text-[13px] text-[#173b57] shadow-none placeholder:text-[#7d8e9a] focus:border-[#3f7ca6] focus:outline-none disabled:bg-[#eaf2f7]";
+  "min-h-9 w-full rounded-md border border-[#b8c8d3] bg-white px-3 text-[13px] text-[#173b57] shadow-none placeholder:text-[#7d8e9a] focus:border-[#3f7ca6] focus:outline-none disabled:bg-[#eaf2f7]";
 
 const labelClass = "text-[13px] font-normal text-[#28475e]";
-const helpClass = "mt-1 text-[11px] leading-4 text-[#667987]";
+const helpClass = "mt-1 text-[11px] text-[#667987]";
 
 export function TextField<T extends FieldValues>({
   name,
@@ -43,22 +45,45 @@ export function TextField<T extends FieldValues>({
     formState: { errors },
   } = useFormContext<T>();
   const error = errors[name]?.message;
+  const isPassword = type === "password";
+  const [passwordVisible, setPasswordVisible] = useState(false);
   return (
     <div className={className}>
       <Label.Root htmlFor={name} className={labelClass}>
         {label}
       </Label.Root>
-      <input
-        id={name}
-        type={type}
-        placeholder={placeholder}
-        autoComplete={autoComplete}
-        disabled={disabled}
-        aria-invalid={Boolean(error)}
-        aria-describedby={description || error ? name + "-help" : undefined}
-        className={cn(controlClass, error && "border-[#a54b4b]")}
-        {...register(name)}
-      />
+      <div className="relative mt-1.5">
+        <input
+          id={name}
+          placeholder={placeholder}
+          autoComplete={autoComplete}
+          disabled={disabled}
+          aria-invalid={Boolean(error)}
+          aria-describedby={description || error ? name + "-help" : undefined}
+          className={cn(
+            controlClass,
+            isPassword && "pr-9",
+            error && "border-[#a54b4b]",
+          )}
+          {...register(name)}
+          type={isPassword && passwordVisible ? "text" : type}
+        />
+        {isPassword && (
+          <button
+            type="button"
+            aria-label={
+              passwordVisible
+                ? "Hide " + label.toLowerCase()
+                : "Show " + label.toLowerCase()
+            }
+            aria-pressed={passwordVisible}
+            onClick={() => setPasswordVisible((visible) => !visible)}
+            className="absolute right-2 top-1/2 grid size-6 -translate-y-1/2 cursor-pointer place-items-center rounded text-[#667987] hover:bg-[#eaf2f7] hover:text-[#173b57]"
+          >
+            {passwordVisible ? <EyeOff size={15} /> : <Eye size={15} />}
+          </button>
+        )}
+      </div>
       {(description || error) && (
         <p
           id={name + "-help"}
@@ -93,7 +118,7 @@ export function TextareaField<T extends FieldValues>({
         aria-invalid={Boolean(error)}
         className={cn(
           controlClass,
-          "resize-y py-2",
+          "mt-1.5 resize-y py-2",
           error && "border-[#a54b4b]",
         )}
         {...register(name)}

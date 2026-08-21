@@ -77,7 +77,7 @@ export function ContactGroupsPage() {
         header: "Members",
         enableSorting: false,
         cell: ({ row }) => (
-          <span className="mono text-xs">{row.original.memberCount ?? 0}</span>
+          <span className="text-xs">{row.original.memberCount ?? 0}</span>
         ),
       },
       {

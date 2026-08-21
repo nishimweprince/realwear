@@ -1,19 +1,35 @@
 import { type INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
+import { mkdir, stat, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import request from 'supertest';
 import { DataSource } from 'typeorm';
 import { AppModule } from '../src/app.module';
+import { ASSET_PROVIDER } from '../src/assets/asset-provider';
+import { FakeAssetProvider } from '../src/assets/fake-asset.provider';
 import { configureApp } from '../src/configure-app';
+import {
+  AssetStatus,
+  CallAsset,
+  Organization,
+  RecordingJob,
+  RecordingJobStatus,
+} from '../src/database/entities';
+import { JobsService } from '../src/jobs/jobs.service';
 
 interface Session {
+  id: string;
   accessToken: string;
   refreshCookie: string;
 }
 
-describe('Phase 1 control plane (e2e)', () => {
+describe('Consultation platform vertical slice (e2e)', () => {
   let app: INestApplication;
   let northstar: Session;
   let summit: Session;
+  let operator: Session;
+  let phase2CallId: string;
+  let jobs: JobsService;
 
   const admin = {
     adminFirstName: 'Test',
@@ -24,10 +40,14 @@ describe('Phase 1 control plane (e2e)', () => {
   beforeAll(async () => {
     const module = await Test.createTestingModule({
       imports: [AppModule],
-    }).compile();
-    app = module.createNestApplication();
+    })
+      .overrideProvider(ASSET_PROVIDER)
+      .useValue(new FakeAssetProvider())
+      .compile();
+    app = module.createNestApplication({ rawBody: true });
     configureApp(app, { swagger: false });
     await app.init();
+    jobs = app.get(JobsService);
     const database = app.get(DataSource);
     await database.dropDatabase();
     await database.runMigrations();
@@ -43,6 +63,32 @@ describe('Phase 1 control plane (e2e)', () => {
       'summit-test',
       'admin@summit.test',
       admin.adminPassword,
+    );
+
+    const createdOperator = await authenticated(northstar)
+      .post('/api/v1/users')
+      .send({
+        firstName: 'Field',
+        lastName: 'Operator',
+        email: 'operator@northstar.test',
+        status: 'active',
+        temporaryPassword: 'OperatorPassword123!',
+      })
+      .expect(201);
+    const roles = await authenticated(northstar)
+      .get('/api/v1/roles')
+      .expect(200);
+    const operatorRole = roles.body.find(
+      (role: { name: string }) => role.name === 'Operator',
+    );
+    await authenticated(northstar)
+      .put('/api/v1/users/' + createdOperator.body.id + '/roles')
+      .send({ roleIds: [operatorRole.id] })
+      .expect(200);
+    operator = await login(
+      'northstar-test',
+      'operator@northstar.test',
+      'OperatorPassword123!',
     );
   });
 
@@ -142,6 +188,291 @@ describe('Phase 1 control plane (e2e)', () => {
       .post('/api/v1/contacts')
       .send({ displayName: 'Forbidden contact' })
       .expect(403);
+    await authenticated(viewer)
+      .post('/api/v1/calls')
+      .send({
+        mode: 'video',
+        recordingMode: 'off',
+        consentAcknowledged: false,
+        invitedUserIds: [northstar.id],
+      })
+      .expect(403);
+  });
+
+  it('runs an invited call through verified participant events and screenshot finalization', async () => {
+    const created = await authenticated(operator)
+      .post('/api/v1/calls')
+      .send({
+        mode: 'video',
+        recordingMode: 'screenshots',
+        consentAcknowledged: true,
+        invitedUserIds: [northstar.id],
+      })
+      .expect(201);
+    phase2CallId = created.body.call.id as string;
+    expect(created.body.connection).toMatchObject({
+      provider: 'fake',
+      roomName: created.body.call.roomName,
+      identity: `user:${operator.id}`,
+    });
+    expect(created.body.connection.expiresAt).toEqual(expect.any(String));
+
+    const invitations = await authenticated(northstar)
+      .get('/api/v1/calls/invitations')
+      .expect(200);
+    expect(invitations.body).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ callId: phase2CallId, status: 'invited' }),
+      ]),
+    );
+
+    const joined = await authenticated(northstar)
+      .post(`/api/v1/calls/${phase2CallId}/join`)
+      .send({})
+      .expect(201);
+    expect(joined.body.connection.identity).toBe(`user:${northstar.id}`);
+
+    const roomName = created.body.call.roomName as string;
+    await webhook({
+      eventId: 'event-host-joined',
+      type: 'participant_joined',
+      roomName,
+      occurredAt: new Date().toISOString(),
+      participant: {
+        identity: `user:${operator.id}`,
+        sid: 'PA_host_session',
+      },
+    }).expect(200);
+    const remoteJoin = {
+      eventId: 'event-remote-joined',
+      type: 'participant_joined',
+      roomName,
+      occurredAt: new Date().toISOString(),
+      participant: {
+        identity: `user:${northstar.id}`,
+        sid: 'PA_remote_session',
+      },
+    };
+    await webhook(remoteJoin).expect(200);
+    await webhook(remoteJoin)
+      .expect(200)
+      .expect((response) => expect(response.body.duplicate).toBe(true));
+
+    const active = await authenticated(operator)
+      .get(`/api/v1/calls/${phase2CallId}`)
+      .expect(200);
+    expect(active.body.status).toBe('active');
+    expect(active.body.startedAt).toEqual(expect.any(String));
+
+    const screenshot = await authenticated(operator)
+      .post(`/api/v1/calls/${phase2CallId}/screenshots`)
+      .send({})
+      .expect(201);
+    expect(screenshot.body.upload).toMatchObject({
+      deliveryType: 'authenticated',
+      resourceType: 'image',
+    });
+    const completion = {
+      providerAssetId: 'cloudinary-immutable-screenshot-id',
+      publicId: screenshot.body.upload.publicId,
+      version: 7,
+      signature: 'verified-test-signature',
+      resourceType: 'image',
+      deliveryType: 'authenticated',
+      format: 'jpg',
+      contentType: 'image/jpeg',
+      bytes: 2048,
+    };
+    await authenticated(northstar)
+      .post(
+        `/api/v1/calls/${phase2CallId}/screenshots/${screenshot.body.asset.id}/complete`,
+      )
+      .send(completion)
+      .expect(403);
+    await authenticated(operator)
+      .post(
+        `/api/v1/calls/${phase2CallId}/screenshots/${screenshot.body.asset.id}/complete`,
+      )
+      .send(completion)
+      .expect(201)
+      .expect((response) => expect(response.body.status).toBe('ready'));
+    await authenticated(operator)
+      .post(
+        `/api/v1/calls/${phase2CallId}/screenshots/${screenshot.body.asset.id}/complete`,
+      )
+      .send(completion)
+      .expect(201);
+
+    await authenticated(operator)
+      .post(`/api/v1/calls/${phase2CallId}/end`)
+      .send({})
+      .expect(201)
+      .expect((response) => expect(response.body.status).toBe('ended'));
+    await authenticated(operator)
+      .post(`/api/v1/calls/${phase2CallId}/end`)
+      .send({})
+      .expect(201);
+  });
+
+  it('ingests recordings, retries missing staging, and applies retention idempotently', async () => {
+    const database = app.get(DataSource);
+    const created = await authenticated(operator)
+      .post('/api/v1/calls')
+      .send({
+        mode: 'video',
+        recordingMode: 'full',
+        consentAcknowledged: true,
+        invitedUserIds: [northstar.id],
+      })
+      .expect(201);
+    const callId = created.body.call.id as string;
+    await authenticated(northstar)
+      .post(`/api/v1/calls/${callId}/join`)
+      .send({})
+      .expect(201);
+
+    const recording = await database
+      .getRepository(RecordingJob)
+      .findOneByOrFail({ callId });
+    expect(recording.status).toBe(RecordingJobStatus.Recording);
+    expect(recording.egressId).toEqual(expect.any(String));
+
+    await webhook({
+      eventId: `egress-complete-${callId}`,
+      type: 'egress_ended',
+      roomName: created.body.call.roomName,
+      occurredAt: new Date().toISOString(),
+      egress: { egressId: recording.egressId, status: 'complete' },
+    }).expect(200);
+
+    await mkdir('/tmp/realwear-e2e-recordings', { recursive: true });
+    const stagingFile = join(
+      '/tmp/realwear-e2e-recordings',
+      `${recording.assetId}.mp4`,
+    );
+    await writeFile(stagingFile, Buffer.alloc(1024, 7));
+    await jobs.processDueRecordingJobs();
+
+    const completed = await database
+      .getRepository(RecordingJob)
+      .findOneByOrFail({ id: recording.id });
+    const readyAsset = await database
+      .getRepository(CallAsset)
+      .findOneByOrFail({ id: recording.assetId });
+    expect(completed.status).toBe(RecordingJobStatus.Completed);
+    expect(readyAsset).toMatchObject({
+      status: AssetStatus.Ready,
+      format: 'mp4',
+      sizeBytes: '1024',
+    });
+    await expect(stat(stagingFile)).rejects.toMatchObject({ code: 'ENOENT' });
+
+    const connected = await authenticated(operator)
+      .get(`/api/v1/calls/${callId}/participants`)
+      .expect(200);
+    for (const [index, participant] of connected.body.entries()) {
+      await webhook({
+        eventId: `participant-left-${callId}-${index}`,
+        type: 'participant_left',
+        roomName: created.body.call.roomName,
+        occurredAt: new Date().toISOString(),
+        participant: {
+          identity: participant.mediaIdentity,
+          sid: participant.mediaParticipantSid,
+        },
+      }).expect(200);
+    }
+    await authenticated(operator)
+      .get(`/api/v1/calls/${callId}`)
+      .expect(200)
+      .expect((response) => {
+        expect(response.body).toMatchObject({
+          status: 'ended',
+          endReason: 'last_participant_left',
+        });
+      });
+
+    const retryAsset = await database.getRepository(CallAsset).save({
+      organizationId: readyAsset.organizationId,
+      callId: phase2CallId,
+      type: readyAsset.type,
+      provider: 'cloudinary',
+      providerAssetId: null,
+      publicId: null,
+      resourceType: readyAsset.resourceType,
+      deliveryType: 'authenticated',
+      version: null,
+      format: null,
+      contentType: null,
+      sizeBytes: null,
+      capturedByUserId: null,
+      capturedAt: null,
+      status: AssetStatus.Pending,
+      metadata: {},
+    });
+    const retryJob = await database.getRepository(RecordingJob).save({
+      organizationId: readyAsset.organizationId,
+      callId: phase2CallId,
+      assetId: retryAsset.id,
+      egressId: `EG_retry_${retryAsset.id}`,
+      status: RecordingJobStatus.Ready,
+      attempts: 0,
+      nextAttemptAt: new Date(0),
+      lastError: null,
+      completedAt: null,
+    });
+    await jobs.processRecordingJob(retryJob.id);
+    const scheduled = await database
+      .getRepository(RecordingJob)
+      .findOneByOrFail({ id: retryJob.id });
+    expect(scheduled.status).toBe(RecordingJobStatus.Retry);
+    expect(scheduled.attempts).toBe(1);
+    expect(scheduled.nextAttemptAt!.getTime()).toBeGreaterThan(Date.now());
+
+    const organization = await database
+      .getRepository(Organization)
+      .findOneByOrFail({ id: readyAsset.organizationId });
+    organization.settings = { ...organization.settings, retentionDays: 1 };
+    await database.getRepository(Organization).save(organization);
+    readyAsset.capturedAt = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000);
+    await database.getRepository(CallAsset).save(readyAsset);
+    const firstRetention = await jobs.processRetention(new Date());
+    const secondRetention = await jobs.processRetention(new Date());
+    expect(firstRetention.deleted).toBe(1);
+    expect(secondRetention.deleted).toBe(0);
+    expect(
+      (
+        await database
+          .getRepository(CallAsset)
+          .findOneByOrFail({ id: readyAsset.id })
+      ).status,
+    ).toBe(AssetStatus.Deleted);
+  });
+
+  it('rejects invalid webhook signatures and cross-tenant invitation targets', async () => {
+    await request(app.getHttpServer())
+      .post('/api/v1/media/webhooks')
+      .set('Authorization', 'Bearer invalid')
+      .send({
+        eventId: 'invalid-signature-event',
+        type: 'room_finished',
+        roomName: 'unknown',
+      })
+      .expect(401);
+
+    await authenticated(operator)
+      .post('/api/v1/calls')
+      .send({
+        mode: 'audio',
+        recordingMode: 'off',
+        consentAcknowledged: false,
+        invitedUserIds: [summit.id],
+      })
+      .expect(400);
+    await authenticated(summit)
+      .post(`/api/v1/calls/${phase2CallId}/join`)
+      .send({})
+      .expect(403);
   });
 
   function authenticated(session: Session) {
@@ -158,6 +489,13 @@ describe('Phase 1 control plane (e2e)', () => {
       delete: (path: string) =>
         request(app.getHttpServer()).delete(path).set('Authorization', token),
     };
+  }
+
+  function webhook(body: Record<string, unknown>) {
+    return request(app.getHttpServer())
+      .post('/api/v1/media/webhooks')
+      .set('Authorization', 'Bearer fake-media-webhook')
+      .send(body);
   }
 
   async function onboard(name: string, slug: string, adminEmail: string) {
@@ -178,6 +516,7 @@ describe('Phase 1 control plane (e2e)', () => {
       .expect(200);
     const cookies = response.headers['set-cookie'] as unknown as string[];
     return {
+      id: response.body.user.id as string,
       accessToken: response.body.accessToken as string,
       refreshCookie: cookies[0].split(';')[0],
     };

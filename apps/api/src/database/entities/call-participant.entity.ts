@@ -41,6 +41,14 @@ export class CallParticipant {
   @Column({ type: 'uuid', nullable: true })
   contactId!: string | null;
 
+  @Index()
+  @Column({ type: 'varchar', length: 255, nullable: true })
+  mediaIdentity!: string | null;
+
+  @Index({ unique: true })
+  @Column({ type: 'varchar', length: 255, nullable: true })
+  mediaParticipantSid!: string | null;
+
   @Column({ type: 'timestamptz', nullable: true })
   joinedAt!: Date | null;
 

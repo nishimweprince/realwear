@@ -41,6 +41,14 @@ export enum CallStatus {
   Failed = 'failed',
 }
 
+export enum CallInvitationStatus {
+  Invited = 'invited',
+  Accepted = 'accepted',
+  Declined = 'declined',
+  Cancelled = 'cancelled',
+  Expired = 'expired',
+}
+
 export enum ParticipantType {
   User = 'user',
   Device = 'device',
@@ -69,4 +77,14 @@ export enum AssetStatus {
   Ready = 'ready',
   Failed = 'failed',
   Deleted = 'deleted',
+}
+
+export enum RecordingJobStatus {
+  Starting = 'starting',
+  Recording = 'recording',
+  Ready = 'ready',
+  Processing = 'processing',
+  Retry = 'retry',
+  Completed = 'completed',
+  Failed = 'failed',
 }

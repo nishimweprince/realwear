@@ -39,7 +39,6 @@ export class CloudinaryAssetProvider implements AssetProvider {
     const signature = cloudinary.utils.api_sign_request(
       {
         public_id: publicId,
-        resource_type: input.resourceType,
         timestamp,
         type: 'authenticated',
       },
@@ -109,21 +108,57 @@ export class CloudinaryAssetProvider implements AssetProvider {
     });
   }
 
-  async deleteAsset(input: DeleteAssetRequest): Promise<void> {
+  uploadChunkedStream(
+    stream: Readable,
+    input: SignedUploadRequest,
+    chunkSizeBytes: number,
+  ): Promise<ServerUploadResult> {
     this.ensureConfigured();
-    const rawResult: unknown = await cloudinary.uploader.destroy(
-      input.publicId,
-      {
-        resource_type: input.resourceType,
-        type: 'authenticated',
-        invalidate: true,
-      },
-    );
+    return new Promise((resolve, reject) => {
+      const upload = cloudinary.uploader.upload_chunked_stream(
+        {
+          public_id: this.publicId(input),
+          resource_type: input.resourceType,
+          type: 'authenticated',
+          overwrite: false,
+          chunk_size: chunkSizeBytes,
+        },
+        (error, result) => {
+          if (error || !result) {
+            reject(
+              error instanceof Error
+                ? error
+                : new Error('Cloudinary returned no chunked upload result'),
+            );
+            return;
+          }
+          resolve(this.mapResult(result));
+        },
+      );
+      stream.on('error', reject);
+      stream.pipe(upload);
+    });
+  }
+
+  async deleteAsset(
+    input: DeleteAssetRequest,
+  ): Promise<'deleted' | 'already_absent'> {
+    this.ensureConfigured();
+    const rawResult: unknown =
+      await cloudinary.api.delete_resources_by_asset_ids(
+        [input.providerAssetId],
+        { invalidate: true },
+      );
     const result = this.record(rawResult);
-    const outcome = typeof result.result === 'string' ? result.result : '';
-    if (!['ok', 'not found'].includes(outcome)) {
-      throw new Error('Cloudinary deletion failed: ' + outcome);
+    const deleted = this.record(result.deleted);
+    const rawOutcome = deleted[input.providerAssetId];
+    const outcome = typeof rawOutcome === 'string' ? rawOutcome : '';
+    if (outcome === 'deleted') return 'deleted';
+    if (['not_found', 'not found'].includes(outcome)) return 'already_absent';
+    if (!outcome) {
+      throw new Error('Cloudinary deletion returned no asset outcome');
     }
+    throw new Error('Cloudinary deletion failed: ' + outcome);
   }
 
   private publicId(input: SignedUploadRequest) {

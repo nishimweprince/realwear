@@ -66,23 +66,21 @@ export function SettingsPage() {
                   <p className="equipment-label text-[#667987]">
                     Workspace slug
                   </p>
-                  <p className="mono mt-1 text-[13px] font-normal">
+                  <p className="mt-1 text-[13px] font-normal">
                     {organization.data.slug}
                   </p>
                 </div>
               </div>
-              <p className="mt-4 text-sm leading-6 text-[#667987]">
+              <p className="mt-4 text-sm text-[#667987]">
                 The slug is used during sign-in and remains fixed in Phase 1.
               </p>
             </section>
             <section className="panel p-5">
               <div className="flex items-center gap-3">
                 <Cloud size={20} className="text-[#4f8795]" />
-                <h2 className="font-display text-lg font-medium">
-                  Cloudinary boundary
-                </h2>
+                <h2 className="text-lg font-medium">Cloudinary boundary</h2>
               </div>
-              <p className="mt-3 text-sm leading-6 text-[#667987]">
+              <p className="mt-3 text-sm text-[#667987]">
                 Future screenshots and recordings use authenticated Cloudinary
                 assets. The browser never receives the API secret or a durable
                 unsigned delivery URL.
