@@ -69,12 +69,36 @@ export interface ContactGroup extends EntityBase {
   memberCount?: number;
 }
 
+// Mirrors HardwareProfile in apps/api/src/database/entities/device.entity.ts.
+export interface HardwareProfile {
+  userAgent: string | null;
+  platform: string | null;
+  platformVersion: string | null;
+  model: string | null;
+  browserBrands: { brand: string; version: string }[];
+  mobile: boolean | null;
+  screen: { width: number; height: number; pixelRatio: number } | null;
+  hardwareConcurrency: number | null;
+  deviceMemoryGb: number | null;
+  languages: string[];
+  timeZone: string | null;
+  media: {
+    videoInputs: number;
+    audioInputs: number;
+    audioOutputs: number;
+  } | null;
+  capturedFrom: "browser";
+}
+
 export interface Device extends EntityBase {
   contactId: string;
   label: string;
   type: "realwear" | "web" | "mobile" | "other";
   identifier: string;
+  internalId: string | null;
   status: "unprovisioned" | "online" | "offline";
+  hardwareProfile: HardwareProfile | null;
+  hardwareProfileCapturedAt: string | null;
   lastSeenAt: string | null;
   appVersion: string | null;
   contact: Contact;
@@ -147,11 +171,45 @@ export interface ControlGrant {
   lastExecutedSequence: number;
 }
 
-export interface ProvisioningCode {
+/**
+ * A single invitation, presented three ways: the spoken pair code, the QR of
+ * setupUrl, and the copyable link. All three retire together.
+ */
+export interface EnrollmentInvitation {
   id: string;
   code: string;
+  token: string;
+  setupUrl: string;
   expiresAt: string;
   capabilities: string[];
+}
+
+export type ProvisioningCode = EnrollmentInvitation;
+
+export interface ResolvedEnrollment {
+  organizationName: string;
+  deviceId: string;
+  label: string;
+  type: Device["type"];
+  internalId: string | null;
+  identifier: string;
+  status: Device["status"];
+  alreadyPaired: boolean;
+  expiresAt: string;
+  capabilities: string[];
+}
+
+export interface ClaimedEnrollment {
+  device: {
+    id: string;
+    label: string;
+    internalId: string | null;
+    identifier: string;
+    organizationId: string;
+  };
+  credential: string;
+  accessToken: string;
+  expiresAt: string;
 }
 
 export interface CallParticipant {

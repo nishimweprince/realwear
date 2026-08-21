@@ -11,7 +11,7 @@ import { JwtService } from '@nestjs/jwt';
 import { InjectRepository } from '@nestjs/typeorm';
 import * as argon2 from 'argon2';
 import { randomBytes, randomInt } from 'node:crypto';
-import { DataSource, IsNull, Repository } from 'typeorm';
+import { DataSource, IsNull, Not, Repository } from 'typeorm';
 import { AuditService } from '../audit/audit.service';
 import {
   Device,
@@ -21,17 +21,45 @@ import {
   DeviceStatus,
   OrganizationStatus,
 } from '../database/entities';
+import type { HardwareProfile } from '../database/entities';
 import type {
   AuthenticatedDevice,
   DeviceAccessTokenPayload,
 } from './device-auth.types';
 import type {
+  ClaimEnrollmentDto,
+  HardwareProfileDto,
   IssueProvisioningCodeDto,
   PairDeviceDto,
 } from './dto/device-auth.dto';
 import { DeviceGatewayService } from './device-gateway.service';
 
 const DEFAULT_CAPABILITIES = ['call', 'zoom', 'torch', 'capture'];
+
+/**
+ * Maps the validated request shape onto the persisted snapshot: absent fields
+ * become explicit nulls so the stored jsonb has a stable set of keys.
+ */
+function toHardwareProfile(
+  input: HardwareProfileDto | undefined,
+): HardwareProfile | null {
+  if (!input) return null;
+  return {
+    userAgent: input.userAgent ?? null,
+    platform: input.platform ?? null,
+    platformVersion: input.platformVersion ?? null,
+    model: input.model ?? null,
+    browserBrands: input.browserBrands ?? [],
+    mobile: input.mobile ?? null,
+    screen: input.screen ?? null,
+    hardwareConcurrency: input.hardwareConcurrency ?? null,
+    deviceMemoryGb: input.deviceMemoryGb ?? null,
+    languages: input.languages ?? [],
+    timeZone: input.timeZone ?? null,
+    media: input.media ?? null,
+    capturedFrom: 'browser',
+  };
+}
 
 @Injectable()
 export class DeviceAuthService {
@@ -49,7 +77,7 @@ export class DeviceAuthService {
     private readonly gateway: DeviceGatewayService,
   ) {}
 
-  async issueCode(
+  async issueEnrollment(
     organizationId: string,
     deviceId: string,
     issuedByUserId: string,
@@ -70,7 +98,11 @@ export class DeviceAuthService {
       { deviceId, organizationId, consumedAt: IsNull(), revokedAt: IsNull() },
       { revokedAt: new Date() },
     );
+    // One record backs all three presentations — spoken code, QR, and setup
+    // link — so revoking or consuming any of them retires the others.
     const code = String(randomInt(0, 1_000_000)).padStart(6, '0');
+    const tokenSelector = randomBytes(12).toString('base64url');
+    const tokenSecret = randomBytes(32).toString('base64url');
     const expiresAt = new Date(
       Date.now() +
         this.config.get<number>('DEVICE_PROVISIONING_CODE_TTL_SECONDS', 900) *
@@ -82,6 +114,8 @@ export class DeviceAuthService {
         deviceId,
         issuedByUserId,
         codeHash: await argon2.hash(code),
+        tokenSelector,
+        tokenHash: await argon2.hash(tokenSecret),
         expiresAt,
         attemptCount: 0,
         attemptLimit: 5,
@@ -97,9 +131,14 @@ export class DeviceAuthService {
       targetId: deviceId,
       context: { expiresAt: expiresAt.toISOString() },
     });
+    const token = `${tokenSelector}.${tokenSecret}`;
     return {
       id: record.id,
       code,
+      token,
+      setupUrl: `${this.config
+        .getOrThrow<string>('WEB_ORIGIN')
+        .replace(/\/+$/, '')}/device-setup?t=${token}`,
       expiresAt,
       capabilities: input.capabilities ?? DEFAULT_CAPABILITIES,
     };
@@ -208,6 +247,150 @@ export class DeviceAuthService {
       credential,
       ...(await this.issueAccessToken(device.id, device.organizationId)),
     };
+  }
+
+  /**
+   * Resolves an enrollment token into the details the public setup page needs
+   * to render. Deliberately returns nothing secret: the token itself is the
+   * only credential involved at this stage.
+   */
+  async resolveInvitation(token: string) {
+    const { record, device } = await this.verifyInvitationToken(token);
+    const alreadyPaired = await this.credentials.exists({
+      where: { deviceId: device.id },
+    });
+    return {
+      organizationName: device.organization.name,
+      deviceId: device.id,
+      label: device.label,
+      type: device.type,
+      internalId: device.internalId,
+      identifier: device.identifier,
+      status: device.status,
+      alreadyPaired,
+      expiresAt: record.expiresAt,
+      capabilities: DEFAULT_CAPABILITIES,
+    };
+  }
+
+  /**
+   * Burns the invitation and issues the device its long-lived credential,
+   * recording whatever the endpoint was able to report about its own hardware.
+   * The snapshot is descriptive only and never gates a later token exchange.
+   */
+  async claimInvitation(token: string, input: ClaimEnrollmentDto) {
+    const { record, device } = await this.verifyInvitationToken(token);
+    if (await this.credentials.exists({ where: { deviceId: device.id } })) {
+      throw new ConflictException('Device is already paired');
+    }
+    const identifier = input.identifier?.trim();
+    if (identifier && identifier !== device.identifier) {
+      if (
+        await this.devices.exists({
+          where: {
+            organizationId: device.organizationId,
+            identifier,
+            id: Not(device.id),
+          },
+        })
+      ) {
+        throw new ConflictException(
+          'A device with this identifier already exists',
+        );
+      }
+      device.identifier = identifier;
+    }
+    const label = input.label?.trim();
+    if (label) device.label = label;
+
+    const hardwareProfile = toHardwareProfile(input.hardwareProfile);
+    const credential = randomBytes(32).toString('base64url');
+    await this.dataSource.transaction(async (manager) => {
+      record.consumedAt = new Date();
+      await manager.getRepository(DeviceProvisioningCode).save(record);
+      await manager.getRepository(DeviceCredential).save({
+        organizationId: device.organizationId,
+        deviceId: device.id,
+        credentialHash: await argon2.hash(credential),
+        capabilities: DEFAULT_CAPABILITIES,
+        issuedAt: new Date(),
+        rotatedAt: null,
+        lastUsedAt: null,
+      });
+      device.hardwareProfile = hardwareProfile;
+      device.hardwareProfileCapturedAt = hardwareProfile ? new Date() : null;
+      device.status = DeviceStatus.Offline;
+      device.appVersion = input.appVersion?.trim() ?? device.appVersion;
+      await manager.getRepository(Device).save(device);
+    });
+    // Distinct from device.paired so the audit trail separates browser
+    // enrollment from the headset's spoken-code pairing.
+    await this.audit.record({
+      organizationId: device.organizationId,
+      actorUserId: null,
+      action: 'device.enrolled',
+      targetType: 'device',
+      targetId: device.id,
+      context: {
+        internalId: device.internalId,
+        platform: hardwareProfile?.platform ?? null,
+        model: hardwareProfile?.model ?? null,
+        appVersion: input.appVersion ?? null,
+      },
+    });
+    return {
+      device: {
+        id: device.id,
+        label: device.label,
+        internalId: device.internalId,
+        identifier: device.identifier,
+        organizationId: device.organizationId,
+      },
+      credential,
+      ...(await this.issueAccessToken(device.id, device.organizationId)),
+    };
+  }
+
+  private async verifyInvitationToken(token: string) {
+    const [selector, secret] = token.split('.');
+    if (!selector || !secret) {
+      throw new UnauthorizedException('Setup link is invalid');
+    }
+    const record = await this.codes
+      .createQueryBuilder('code')
+      .addSelect('code.tokenHash')
+      .innerJoinAndSelect('code.device', 'device')
+      .innerJoinAndSelect('device.organization', 'organization')
+      .where('code.tokenSelector = :selector', { selector })
+      .andWhere('code.consumedAt IS NULL')
+      .andWhere('code.revokedAt IS NULL')
+      .andWhere('device.deletedAt IS NULL')
+      .getOne();
+    if (
+      !record?.tokenHash ||
+      record.device.organization.status !== OrganizationStatus.Active
+    ) {
+      throw new UnauthorizedException('Setup link is invalid');
+    }
+    this.assertPairingRateLimit(`organization:${record.organizationId}`, 30);
+    this.assertPairingRateLimit(`device:${record.deviceId}`, 10);
+    if (record.expiresAt <= new Date()) {
+      throw new UnauthorizedException('Setup link has expired');
+    }
+    if (record.attemptCount >= record.attemptLimit) {
+      throw new HttpException(
+        'Provisioning attempt limit reached',
+        HttpStatus.TOO_MANY_REQUESTS,
+      );
+    }
+    if (!(await argon2.verify(record.tokenHash, secret))) {
+      record.attemptCount += 1;
+      if (record.attemptCount >= record.attemptLimit)
+        record.revokedAt = new Date();
+      await this.codes.save(record);
+      throw new UnauthorizedException('Setup link is invalid');
+    }
+    return { record, device: record.device };
   }
 
   async exchangeCredential(deviceId: string, credential: string) {

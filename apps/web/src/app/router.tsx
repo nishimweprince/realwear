@@ -8,6 +8,11 @@ const LoginPage = lazy(() =>
     default: module.LoginPage,
   })),
 );
+const DeviceSetupPage = lazy(() =>
+  import("../features/device-setup/device-setup-page").then((module) => ({
+    default: module.DeviceSetupPage,
+  })),
+);
 const DashboardPage = lazy(() =>
   import("../features/dashboard/dashboard-page").then((module) => ({
     default: module.DashboardPage,
@@ -71,6 +76,9 @@ const SettingsPage = lazy(() =>
 
 export const router = createBrowserRouter([
   { path: "/login", element: <LoginPage /> },
+  // Public by design: the enrollment token in the query string is the only
+  // credential a device has at this point, so it sits outside ProtectedLayout.
+  { path: "/device-setup", element: <DeviceSetupPage /> },
   {
     path: "/",
     element: <ProtectedLayout />,

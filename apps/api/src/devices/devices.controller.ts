@@ -58,7 +58,7 @@ export class DevicesController {
     @Body() input: IssueProvisioningCodeDto,
     @CurrentUser() user: AuthenticatedUser,
   ) {
-    return this.deviceAuth.issueCode(
+    return this.deviceAuth.issueEnrollment(
       this.tenant.organizationId,
       id,
       user.id,

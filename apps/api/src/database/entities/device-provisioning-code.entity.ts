@@ -33,6 +33,16 @@ export class DeviceProvisioningCode extends BaseEntity {
   @Column({ type: 'varchar', select: false })
   codeHash!: string;
 
+  // Public half of the enrollment token. argon2 hashes are salted and so are
+  // not queryable; the selector is the indexed lookup key and tokenHash
+  // verifies the secret half.
+  @Index({ unique: true })
+  @Column({ type: 'varchar', length: 24, nullable: true })
+  tokenSelector!: string | null;
+
+  @Column({ type: 'varchar', nullable: true, select: false })
+  tokenHash!: string | null;
+
   @Column({ type: 'timestamptz' })
   expiresAt!: Date;
 

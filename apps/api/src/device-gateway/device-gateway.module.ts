@@ -11,6 +11,7 @@ import {
 } from '../database/entities';
 import { DeviceAuthController } from './device-auth.controller';
 import { DeviceAuthService } from './device-auth.service';
+import { DeviceEnrollmentController } from './device-enrollment.controller';
 import { DeviceGatewayService } from './device-gateway.service';
 import { DeviceJwtStrategy } from './device-jwt.strategy';
 
@@ -26,7 +27,7 @@ import { DeviceJwtStrategy } from './device-jwt.strategy';
     JwtModule.register({}),
     AuditModule,
   ],
-  controllers: [DeviceAuthController],
+  controllers: [DeviceAuthController, DeviceEnrollmentController],
   providers: [DeviceAuthService, DeviceGatewayService, DeviceJwtStrategy],
   exports: [DeviceAuthService, DeviceGatewayService],
 })

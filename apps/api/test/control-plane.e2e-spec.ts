@@ -495,6 +495,128 @@ describe('Consultation platform vertical slice (e2e)', () => {
       .expect(401);
   });
 
+  it('enrolls a browser endpoint from a setup link and records its hardware', async () => {
+    const contact = await authenticated(operator)
+      .post('/api/v1/contacts')
+      .send({ displayName: 'Bay Three Lead' })
+      .expect(201);
+    const device = await authenticated(operator)
+      .post('/api/v1/devices')
+      .send({
+        contactId: contact.body.id,
+        label: 'Bay 3 Browser',
+        type: 'web',
+        identifier: 'WEB-E2E-001',
+      })
+      .expect(201);
+    // Internal IDs are assigned on registration, before any enrollment.
+    expect(device.body.internalId).toMatch(/^NORTHS-\d{4}$/);
+
+    const issued = await authenticated(operator)
+      .post(`/api/v1/devices/${device.body.id}/provisioning-codes`)
+      .send({})
+      .expect(201);
+    // One invitation, three presentations.
+    expect(issued.body.code).toMatch(/^\d{6}$/);
+    expect(issued.body.token).toEqual(expect.any(String));
+    expect(issued.body.setupUrl).toContain(
+      `/device-setup?t=${issued.body.token}`,
+    );
+
+    await request(app.getHttpServer())
+      .post('/api/v1/device-enrollment/invitations/resolve')
+      .send({ token: `${issued.body.token}x` })
+      .expect(401);
+    const resolved = await request(app.getHttpServer())
+      .post('/api/v1/device-enrollment/invitations/resolve')
+      .send({ token: issued.body.token })
+      .expect(200);
+    expect(resolved.body).toMatchObject({
+      organizationName: 'Northstar Test',
+      deviceId: device.body.id,
+      label: 'Bay 3 Browser',
+      identifier: 'WEB-E2E-001',
+      internalId: device.body.internalId,
+      alreadyPaired: false,
+    });
+    expect(resolved.body.credential).toBeUndefined();
+
+    const hardwareProfile = {
+      userAgent: 'Mozilla/5.0 (Linux; Android 11) Chrome/120',
+      platform: 'Android',
+      platformVersion: '11',
+      model: 'RealWear Navigator 520',
+      browserBrands: [{ brand: 'Chromium', version: '120' }],
+      mobile: true,
+      screen: { width: 854, height: 480, pixelRatio: 1.5 },
+      hardwareConcurrency: 8,
+      deviceMemoryGb: 4,
+      languages: ['en-US'],
+      timeZone: 'Europe/London',
+      media: { videoInputs: 1, audioInputs: 1, audioOutputs: 1 },
+    };
+    const claimed = await request(app.getHttpServer())
+      .post('/api/v1/device-enrollment/invitations/claim')
+      .send({
+        token: issued.body.token,
+        hardwareProfile,
+        identifier: 'ASSET-BAY-3',
+        label: 'Bay 3 Tablet',
+        appVersion: '2.0.0-e2e',
+      })
+      .expect(201);
+    expect(claimed.body).toMatchObject({
+      credential: expect.any(String),
+      accessToken: expect.any(String),
+      device: {
+        id: device.body.id,
+        internalId: device.body.internalId,
+        identifier: 'ASSET-BAY-3',
+        label: 'Bay 3 Tablet',
+      },
+    });
+
+    // The invitation is single-use across every presentation it was shown in.
+    await request(app.getHttpServer())
+      .post('/api/v1/device-enrollment/invitations/claim')
+      .send({ token: issued.body.token })
+      .expect(401);
+    await request(app.getHttpServer())
+      .post('/api/v1/device-auth/pair')
+      .send({
+        organizationSlug: 'northstar-test',
+        identifier: 'ASSET-BAY-3',
+        code: issued.body.code,
+      })
+      .expect(409);
+
+    await request(app.getHttpServer())
+      .post('/api/v1/device-auth/token')
+      .send({ deviceId: device.body.id, credential: claimed.body.credential })
+      .expect(201)
+      .expect((response) =>
+        expect(response.body.accessToken).toEqual(expect.any(String)),
+      );
+
+    const stored = await app
+      .get(DataSource)
+      .getRepository(Device)
+      .findOneByOrFail({ id: device.body.id });
+    expect(stored.status).toBe(DeviceStatus.Offline);
+    expect(stored.appVersion).toBe('2.0.0-e2e');
+    expect(stored.hardwareProfileCapturedAt).toBeInstanceOf(Date);
+    expect(stored.hardwareProfile).toMatchObject({
+      model: 'RealWear Navigator 520',
+      platform: 'Android',
+      capturedFrom: 'browser',
+    });
+
+    await authenticated(operator)
+      .post(`/api/v1/devices/${device.body.id}/unpair`)
+      .send({})
+      .expect(204);
+  });
+
   it('ingests recordings, retries missing staging, and applies retention idempotently', async () => {
     const database = app.get(DataSource);
     const created = await authenticated(operator)

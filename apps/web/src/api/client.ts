@@ -27,6 +27,16 @@ api.interceptors.response.use(
   },
 );
 
+/**
+ * For public device endpoints. Carries no operator token and no cookies, and
+ * does not clear the operator session on a 401 — an invalid enrollment token
+ * says nothing about whoever happens to be signed in on this browser.
+ */
+export const publicApi = axios.create({
+  baseURL: import.meta.env.VITE_API_URL ?? "http://localhost:3000/api/v1",
+  headers: { "Content-Type": "application/json" },
+});
+
 export function apiErrorMessage(error: unknown) {
   if (axios.isAxiosError(error)) {
     const message = error.response?.data?.error?.message;

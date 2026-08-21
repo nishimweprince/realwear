@@ -4,14 +4,18 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Brackets, Repository } from 'typeorm';
+import { Brackets, DataSource, Repository } from 'typeorm';
 import { PageQueryDto, pageResponse } from '../common/dto/page-query.dto';
 import { Contact, Device, DeviceStatus } from '../database/entities';
+import { allocateInternalId } from './device-internal-id';
 import { CreateDeviceDto, UpdateDeviceDto } from './dto/device.dto';
+
+const UNIQUE_VIOLATION = '23505';
 
 @Injectable()
 export class DevicesService {
   constructor(
+    private readonly dataSource: DataSource,
     @InjectRepository(Device) private readonly devices: Repository<Device>,
     @InjectRepository(Contact)
     private readonly contacts: Repository<Contact>,
@@ -31,6 +35,9 @@ export class DevicesService {
               search: '%' + query.search + '%',
             })
             .orWhere('device.identifier ILIKE :search', {
+              search: '%' + query.search + '%',
+            })
+            .orWhere('device.internalId ILIKE :search', {
               search: '%' + query.search + '%',
             })
             .orWhere('contact.displayName ILIKE :search', {
@@ -58,6 +65,7 @@ export class DevicesService {
       'label',
       'type',
       'status',
+      'internalId',
       'lastSeenAt',
       'createdAt',
     ]);
@@ -83,18 +91,37 @@ export class DevicesService {
         'A device with this identifier already exists',
       );
     }
-    return this.devices.save(
-      this.devices.create({
-        organizationId,
-        contactId: input.contactId,
-        label: input.label.trim(),
-        type: input.type,
-        identifier: input.identifier.trim(),
-        status: DeviceStatus.Unprovisioned,
-        appVersion: null,
-        lastSeenAt: null,
-      }),
-    );
+    // The advisory lock in allocateInternalId serializes same-organization
+    // creates; the partial unique index is the backstop, so a losing race is
+    // retried once rather than surfacing as a 500.
+    try {
+      return await this.saveWithInternalId(organizationId, input);
+    } catch (error) {
+      if ((error as { code?: string }).code !== UNIQUE_VIOLATION) throw error;
+      return this.saveWithInternalId(organizationId, input);
+    }
+  }
+
+  private saveWithInternalId(organizationId: string, input: CreateDeviceDto) {
+    return this.dataSource.transaction(async (manager) => {
+      const internalId = await allocateInternalId(manager, organizationId);
+      const repository = manager.getRepository(Device);
+      return repository.save(
+        repository.create({
+          organizationId,
+          contactId: input.contactId,
+          label: input.label.trim(),
+          type: input.type,
+          identifier: input.identifier.trim(),
+          internalId,
+          status: DeviceStatus.Unprovisioned,
+          hardwareProfile: null,
+          hardwareProfileCapturedAt: null,
+          appVersion: null,
+          lastSeenAt: null,
+        }),
+      );
+    });
   }
 
   async get(organizationId: string, id: string) {
