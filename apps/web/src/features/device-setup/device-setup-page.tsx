@@ -1,7 +1,7 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { CheckCircle2, Cpu, ShieldCheck } from "lucide-react";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { FormProvider, useForm } from "react-hook-form";
 import { useSearchParams } from "react-router-dom";
 import { z } from "zod";
@@ -52,6 +52,23 @@ export function DeviceSetupPage() {
   useEffect(() => {
     void collectHardwareProfile().then(setProfile);
   }, []);
+
+  // If the device access token could not be minted right after claiming (a
+  // real possibility on the field networks this app targets), the gateway
+  // provider silently wipes the stored credential. Without this, the UI would
+  // keep showing "This device is enrolled" indefinitely even though nothing
+  // is actually connected.
+  const skippedInitialStatus = useRef(false);
+  useEffect(() => {
+    if (!skippedInitialStatus.current) {
+      skippedInitialStatus.current = true;
+      return;
+    }
+    // Synchronizing with an external system (localStorage via
+    // readDeviceCredential), not a value derivable from props/state.
+    // oxlint-disable-next-line react/set-state-in-effect
+    if (enrolled && !readDeviceCredential()) setEnrolled(null);
+  }, [gateway.status, enrolled]);
 
   const invitation = useQuery({
     queryKey: ["device-enrollment", token],
