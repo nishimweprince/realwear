@@ -8,11 +8,13 @@ import {
   Role,
   User,
 } from '../database/entities';
+import { ConsultationTargetsModule } from '../calls/consultation-targets.module';
 import { OrganizationsController } from './organizations.controller';
 import { OrganizationsService } from './organizations.service';
 
 @Module({
   imports: [
+    ConsultationTargetsModule,
     TypeOrmModule.forFeature([
       Organization,
       User,

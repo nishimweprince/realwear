@@ -6,6 +6,7 @@ import {
   Call,
   CallAsset,
   CallInvitation,
+  CallInvitee,
   CallParticipant,
   MediaWebhookEvent,
   RecordingJob,
@@ -25,6 +26,7 @@ import { MediaWebhookController } from '../media/media-webhook.controller';
 import { CallStateMachine } from './call-state-machine';
 import { CallsController } from './calls.controller';
 import { CallsService } from './calls.service';
+import { ConsultationTargetsModule } from './consultation-targets.module';
 
 @Module({
   imports: [
@@ -33,6 +35,7 @@ import { CallsService } from './calls.service';
       CallParticipant,
       CallAsset,
       CallInvitation,
+      CallInvitee,
       MediaWebhookEvent,
       RecordingJob,
       ControlGrant,
@@ -45,6 +48,7 @@ import { CallsService } from './calls.service';
     AssetsModule,
     MediaModule,
     DeviceGatewayModule,
+    ConsultationTargetsModule,
   ],
   controllers: [
     CallsController,

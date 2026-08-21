@@ -1,8 +1,12 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import {
+  ConflictException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Brackets, Repository } from 'typeorm';
 import { PageQueryDto, pageResponse } from '../common/dto/page-query.dto';
-import { Contact } from '../database/entities';
+import { Contact, User } from '../database/entities';
 import { CreateContactDto, UpdateContactDto } from './dto/contact.dto';
 
 @Injectable()
@@ -10,11 +14,14 @@ export class ContactsService {
   constructor(
     @InjectRepository(Contact)
     private readonly contacts: Repository<Contact>,
+    @InjectRepository(User)
+    private readonly users: Repository<User>,
   ) {}
 
   async list(organizationId: string, query: PageQueryDto) {
     const builder = this.contacts
       .createQueryBuilder('contact')
+      .leftJoinAndSelect('contact.linkedUser', 'linkedUser')
       .loadRelationCountAndMap('contact.deviceCount', 'contact.devices')
       .where('contact.organizationId = :organizationId', { organizationId })
       .andWhere('contact.deletedAt IS NULL');
@@ -58,6 +65,7 @@ export class ContactsService {
   }
 
   async create(organizationId: string, input: CreateContactDto) {
+    await this.assertLinkedUser(organizationId, input.linkedUserId);
     return this.contacts.save(
       this.contacts.create({
         organizationId,
@@ -66,6 +74,7 @@ export class ContactsService {
         phone: input.phone?.trim() ?? null,
         externalRef: input.externalRef?.trim() ?? null,
         metadata: input.metadata ?? {},
+        linkedUserId: input.linkedUserId ?? null,
       }),
     );
   }
@@ -73,7 +82,7 @@ export class ContactsService {
   async get(organizationId: string, id: string) {
     const contact = await this.contacts.findOne({
       where: { id, organizationId },
-      relations: { devices: true, groups: true },
+      relations: { devices: true, groups: true, linkedUser: true },
     });
     if (!contact) throw new NotFoundException('Contact not found');
     return contact;
@@ -88,11 +97,41 @@ export class ContactsService {
       contact.externalRef = input.externalRef.trim();
     }
     if (input.metadata !== undefined) contact.metadata = input.metadata;
+    if (input.linkedUserId !== undefined) {
+      await this.assertLinkedUser(organizationId, input.linkedUserId, id);
+      contact.linkedUserId = input.linkedUserId;
+    }
     return this.contacts.save(contact);
   }
 
   async remove(organizationId: string, id: string) {
     const contact = await this.get(organizationId, id);
+    if (contact.devices.length > 0) {
+      throw new ConflictException(
+        'Reassign or remove this contact’s devices before deleting it',
+      );
+    }
     await this.contacts.softRemove(contact);
+  }
+
+  private async assertLinkedUser(
+    organizationId: string,
+    linkedUserId: string | null | undefined,
+    currentContactId?: string,
+  ) {
+    if (!linkedUserId) return;
+    if (
+      !(await this.users.exists({
+        where: { id: linkedUserId, organizationId },
+      }))
+    ) {
+      throw new NotFoundException('Linked user not found');
+    }
+    const existing = await this.contacts.findOne({
+      where: { organizationId, linkedUserId },
+    });
+    if (existing && existing.id !== currentContactId) {
+      throw new ConflictException('This user is already linked to a contact');
+    }
   }
 }

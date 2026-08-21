@@ -1,5 +1,7 @@
 # Reusable Phase 3 design and implementation prompt
 
+> Historical prompt: the current person-first consultation and invitation model supersedes the contact-invitation instructions below. See [person-first-consultation-architecture.md](./person-first-consultation-architecture.md).
+
 ```text
 Implement Phase 3 of the FIELDLINE Virtual Consultation Platform: RealWear headset endpoints and observer-controlled camera. Treat docs/phase-3-architecture.md and docs/phase-3-design-note.md as the source of truth, with consultation-platform-spec.md Sections 18-19 behind them, and build working software rather than mockups. Read all three documents completely before writing code, and follow the design note's revised Pass 2 direction exactly.
 

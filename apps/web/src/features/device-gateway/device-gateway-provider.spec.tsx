@@ -167,6 +167,25 @@ describe("DeviceGatewayProvider", () => {
     );
   });
 
+  it("clears an invalid stored credential so enrollment can recover", async () => {
+    writeDeviceCredential({
+      deviceId: "33333333-3333-4333-8333-333333333333",
+      credential: "revoked-credential",
+      internalId: "NORTHS-0042",
+      label: "Bay 3",
+    });
+    post.mockRejectedValueOnce(new Error("Credential revoked"));
+
+    renderProvider();
+
+    await waitFor(() => expect(post).toHaveBeenCalledOnce());
+    await waitFor(() =>
+      expect(window.localStorage.getItem("fieldline.device")).toBeNull(),
+    );
+    expect(screen.getByTestId("status")).toHaveTextContent("idle");
+    expect(FakeWebSocket.instances).toHaveLength(0);
+  });
+
   it("refreshes at 80% of the token TTL and reconnects with the new token", async () => {
     writeDeviceCredential({
       deviceId: "33333333-3333-4333-8333-333333333333",

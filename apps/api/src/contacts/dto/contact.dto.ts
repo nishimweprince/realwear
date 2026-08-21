@@ -5,6 +5,7 @@ import {
   IsOptional,
   IsPhoneNumber,
   IsString,
+  IsUUID,
   MaxLength,
   MinLength,
 } from 'class-validator';
@@ -34,6 +35,10 @@ export class CreateContactDto {
   @IsOptional()
   @IsObject()
   metadata?: Record<string, unknown>;
+
+  @IsOptional()
+  @IsUUID()
+  linkedUserId?: string | null;
 }
 
 export class UpdateContactDto {
@@ -61,4 +66,8 @@ export class UpdateContactDto {
   @IsOptional()
   @IsObject()
   metadata?: Record<string, unknown>;
+
+  @IsOptional()
+  @IsUUID()
+  linkedUserId?: string | null;
 }

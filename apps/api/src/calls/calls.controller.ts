@@ -20,6 +20,7 @@ import {
   CreateCallDto,
   RespondInvitationDto,
 } from './dto/call.dto';
+import { ConsultationTargetQueryDto } from './dto/consultation-target.dto';
 
 @Controller('calls')
 export class CallsController {
@@ -44,8 +45,31 @@ export class CallsController {
 
   @Get()
   @RequirePermissions('call.view')
-  list(@Query() query: PageQueryDto) {
-    return this.calls.list(this.tenant.organizationId, query);
+  list(@Query() query: PageQueryDto, @CurrentUser() user: AuthenticatedUser) {
+    return this.calls.list(this.tenant.organizationId, query, user);
+  }
+
+  @Get('targets')
+  @RequirePermissions('call.create')
+  targets(
+    @Query() query: ConsultationTargetQueryDto,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.calls.targets(
+      this.tenant.organizationId,
+      query.search,
+      query.includeDevices,
+      user,
+    );
+  }
+
+  @Post('preview')
+  @RequirePermissions('call.create')
+  preview(
+    @Body() input: CreateCallDto,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.calls.preview(this.tenant.organizationId, user, input);
   }
 
   @Get('invitations')
@@ -127,7 +151,7 @@ export class CallsController {
     @CurrentUser() user: AuthenticatedUser,
     @Req() request: Request,
   ) {
-    return this.calls.get(this.tenant.organizationId, id, {
+    return this.calls.get(this.tenant.organizationId, id, user, {
       id: user.id,
       ip: request.ip,
       userAgent: request.get('user-agent'),

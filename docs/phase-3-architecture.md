@@ -1,5 +1,7 @@
 # Phase 3 device and remote control architecture
 
+> Historical note: Phase 3 introduced polymorphic contact invitations. The current person-first resolver supersedes that call-target section: new calls use logical `CallInvitee` rows and authenticated user/device delivery routes, never bare contact invitations. See [person-first-consultation-architecture.md](./person-first-consultation-architecture.md).
+
 Phase 3 introduces a second class of authenticated principal. Until now every request came from a user session; a headset is an unattended device that must authenticate, report presence, ring, join, and accept camera instructions without a person signing in. LiveKit remains the SFU, Cloudinary remains the only durable asset store, and the API still carries no media. Nothing in the tenant model changes: a device belongs to a contact, a contact belongs to an organization, and every new row carries `organizationId`.
 
 ## Runtime boundary

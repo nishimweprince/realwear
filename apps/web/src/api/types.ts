@@ -90,6 +90,11 @@ export interface Contact extends EntityBase {
   phone: string | null;
   externalRef: string | null;
   metadata: Record<string, unknown>;
+  linkedUserId: string | null;
+  linkedUser?: Pick<
+    User,
+    "id" | "firstName" | "lastName" | "email" | "status"
+  > | null;
   deviceCount?: number;
 }
 
@@ -159,6 +164,56 @@ export interface Call extends EntityBase {
   consentAcknowledged: boolean;
   participantCount?: number;
   assetCount?: number;
+  joinability?: {
+    canJoin: boolean;
+    action: "none" | "join" | "rejoin";
+    role: "host" | "participant" | null;
+  };
+}
+
+export interface ConsultationRoute {
+  type: "user" | "device";
+  id: string;
+  label: string;
+  availability: "available" | "online" | "offline";
+  recommended: boolean;
+}
+
+export interface ConsultationTarget {
+  key: string;
+  sourceType: "user" | "contact" | "group" | "device";
+  sourceId: string;
+  targetType: "person" | "group" | "endpoint";
+  displayName: string;
+  detail: string;
+  availability: "available" | "online" | "offline" | "mixed" | "unavailable";
+  selectable: boolean;
+  unavailableReason: string | null;
+  routes: ConsultationRoute[];
+  memberCount?: number;
+  reachableMemberCount?: number;
+}
+
+export interface ConsultationTargetSelection {
+  key: string;
+  routeIds?: string[];
+}
+
+export interface ConsultationPreview {
+  selectedKeys: string[];
+  invitees: Array<{
+    identityKey: string;
+    userId: string | null;
+    contactId: string | null;
+    displayName: string;
+    routes: ConsultationRoute[];
+  }>;
+  warnings: string[];
+  recordingMode: Call["recordingMode"];
+  consentRequired: boolean;
+  consentAcknowledged: boolean;
+  logicalInviteeCount: number;
+  deliveryCount: number;
 }
 
 export interface MediaConnection {
@@ -180,7 +235,13 @@ export interface CallInvitation extends EntityBase {
   invitedUserId: string | null;
   invitedDeviceId: string | null;
   invitedContactId: string | null;
-  status: "invited" | "accepted" | "declined" | "expired";
+  status:
+    | "invited"
+    | "accepted"
+    | "declined"
+    | "cancelled"
+    | "superseded"
+    | "expired";
   expiresAt: string;
   respondedAt: string | null;
   call: Call;
@@ -301,6 +362,7 @@ export interface CallParticipant {
   leftAt: string | null;
   role: "host" | "participant" | "observer";
   displayName: string;
+  endpointLabel?: string | null;
   mediaIdentity: string | null;
   mediaParticipantSid: string | null;
 }

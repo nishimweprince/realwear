@@ -74,7 +74,7 @@ test("two portal users complete a consultation through the fake provider boundar
     });
     await composer.getByRole("button", { name: /screenshots/i }).click();
     await composer.getByRole("button", { name: /Jordan Lee/ }).click();
-    await composer.getByRole("checkbox").check();
+    await composer.getByRole("checkbox", { name: /I have confirmed/i }).check();
     await composer
       .getByRole("button", { name: "Open consultation room" })
       .click();
@@ -104,9 +104,9 @@ test("two portal users complete a consultation through the fake provider boundar
     await expect(
       admin.getByText("active", { exact: true }).first(),
     ).toBeVisible({ timeout: 12_000 });
-    await expect(admin.getByText("Jordan Lee · participant")).toBeVisible({
-      timeout: 8_000,
-    });
+    await expect(
+      admin.getByText("Jordan Lee — Portal · participant"),
+    ).toBeVisible({ timeout: 8_000 });
     await admin.getByRole("button", { name: "Capture still" }).click();
     await expect(
       admin.getByText("Screenshot secured in the evidence rail."),
@@ -152,9 +152,10 @@ test("a browser-enrolled device comes online, answers a ring, and leaves locally
   };
   const suffix = Date.now().toString().slice(-7);
   const label = `Browser gateway ${suffix}`;
+  const contactName = `Browser wearer ${suffix}`;
   const contactResponse = await request.post(`${apiOrigin}/contacts`, {
     headers: adminHeaders,
-    data: { displayName: `Browser wearer ${suffix}` },
+    data: { displayName: contactName },
   });
   expect(contactResponse.ok()).toBeTruthy();
   const contact = (await contactResponse.json()) as { id: string };
@@ -221,9 +222,12 @@ test("a browser-enrolled device comes online, answers a ring, and leaves locally
     const composer = admin.getByRole("dialog", {
       name: "Start a consultation",
     });
-    await composer.getByRole("button", { name: "Devices" }).click();
-    await composer.getByRole("button", { name: new RegExp(label) }).click();
-    await composer.getByRole("checkbox").check();
+    await composer
+      .getByPlaceholder(/Search people, groups, devices/i)
+      .fill(label);
+    await composer
+      .getByRole("button", { name: new RegExp(`^${contactName}\\b`) })
+      .click();
     await composer
       .getByRole("button", { name: "Open consultation room" })
       .click();
@@ -291,9 +295,10 @@ test("operator pairs, calls, and controls a headset with wearer custody", async 
     Authorization: `Bearer ${adminSession.accessToken}`,
   };
   const suffix = Date.now().toString().slice(-7);
+  const contactName = `Playwright wearer ${suffix}`;
   const contactResponse = await request.post(`${apiOrigin}/contacts`, {
     headers: adminHeaders,
-    data: { displayName: `Playwright wearer ${suffix}` },
+    data: { displayName: contactName },
   });
   expect(contactResponse.ok()).toBeTruthy();
   const contact = (await contactResponse.json()) as { id: string };
@@ -340,11 +345,12 @@ test("operator pairs, calls, and controls a headset with wearer custody", async 
   await page.getByRole("link", { name: "Consultations" }).click();
   await page.getByRole("button", { name: "Start consultation" }).click();
   const composer = page.getByRole("dialog", { name: "Start a consultation" });
-  await composer.getByRole("button", { name: "Devices" }).click();
   await composer
-    .getByRole("button", { name: new RegExp(unprovisioned.label) })
+    .getByPlaceholder(/Search people, groups, devices/i)
+    .fill(unprovisioned.label);
+  await composer
+    .getByRole("button", { name: new RegExp(`^${contactName}\\b`) })
     .click();
-  await composer.getByRole("checkbox").check();
   await composer
     .getByRole("button", { name: "Open consultation room" })
     .click();
@@ -370,7 +376,7 @@ test("operator pairs, calls, and controls a headset with wearer custody", async 
   await page.getByRole("button", { name: "Check devices" }).click();
   await page.getByRole("button", { name: "Join consultation" }).click();
   await expect(
-    page.getByText(`${unprovisioned.label} · participant`),
+    page.getByText(`${contactName} — ${unprovisioned.label} · participant`),
   ).toBeVisible({
     timeout: 12_000,
   });

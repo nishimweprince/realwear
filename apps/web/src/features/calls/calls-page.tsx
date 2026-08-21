@@ -2,6 +2,7 @@ import type { ColumnDef } from "@tanstack/react-table";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Check,
+  CircleAlert,
   Eye,
   Headphones,
   Image,
@@ -9,24 +10,22 @@ import {
   Plus,
   Radio,
   ShieldCheck,
-  ContactRound,
   Glasses,
+  Search,
   UsersRound,
   UserRound,
   Video,
 } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { api, apiErrorMessage } from "../../api/client";
 import { usePageQuery } from "../../api/queries";
 import type {
   Call,
   CallConnectionResponse,
-  Contact,
-  ContactGroup,
-  Device,
-  PageResponse,
-  User,
+  ConsultationPreview,
+  ConsultationTarget,
+  ConsultationTargetSelection,
 } from "../../api/types";
 import { DataTable } from "../../components/data-table/data-table";
 import { useTableState } from "../../components/data-table/use-table-state";
@@ -49,6 +48,7 @@ export function CallsPage() {
     "/calls",
     state,
     status ? { status } : undefined,
+    (page) => page.data.some((call) => call.status === "ringing"),
   );
   const columns = useMemo<ColumnDef<Call>[]>(
     () => [
@@ -110,14 +110,15 @@ export function CallsPage() {
         enableHiding: false,
         cell: ({ row }) => (
           <div className="flex justify-end gap-1">
-            {row.original.status === "ringing" && (
-              <Can permission="call.join">
-                <Button asChild size="sm">
-                  <Link to={`/calls/${row.original.id}/live`}>
-                    <PhoneIncoming size={14} /> Join
-                  </Link>
-                </Button>
-              </Can>
+            {row.original.joinability?.canJoin && (
+              <Button asChild size="sm">
+                <Link to={`/calls/${row.original.id}/live`}>
+                  <PhoneIncoming size={14} />
+                  {row.original.joinability.action === "rejoin"
+                    ? "Rejoin"
+                    : "Join"}
+                </Link>
+              </Button>
             )}
             <Button
               asChild
@@ -191,10 +192,7 @@ export function CallsPage() {
 type StartCallForm = {
   mode: "audio" | "video";
   recordingMode: "off" | "screenshots" | "full";
-  invitedUserIds: string[];
-  invitedDeviceIds: string[];
-  invitedContactIds: string[];
-  invitedGroupIds: string[];
+  targets: ConsultationTargetSelection[];
   consentAcknowledged: boolean;
 };
 
@@ -205,68 +203,38 @@ function StartConsultationDialog({ onStarted }: { onStarted: () => void }) {
   const [form, setForm] = useState<StartCallForm>({
     mode: "video",
     recordingMode: "off",
-    invitedUserIds: [],
-    invitedDeviceIds: [],
-    invitedContactIds: [],
-    invitedGroupIds: [],
+    targets: [],
     consentAcknowledged: false,
   });
-  const users = useQuery({
-    queryKey: ["eligible-call-users"],
+  const [search, setSearch] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
+  const [callableOnly, setCallableOnly] = useState(false);
+  useEffect(() => {
+    const timer = window.setTimeout(
+      () => setDebouncedSearch(search.trim()),
+      250,
+    );
+    return () => window.clearTimeout(timer);
+  }, [search]);
+  const targets = useQuery({
+    queryKey: ["consultation-targets", debouncedSearch],
     queryFn: async () =>
       (
-        await api.get<PageResponse<User>>("/users", {
-          params: { page: 1, pageSize: 100, sort: "lastName:asc" },
+        await api.get<ConsultationTarget[]>("/calls/targets", {
+          params: {
+            search: debouncedSearch || undefined,
+            includeDevices: true,
+          },
         })
       ).data,
   });
-  const contacts = useQuery({
-    queryKey: ["eligible-call-contacts"],
-    queryFn: async () =>
-      (
-        await api.get<PageResponse<Contact>>("/contacts", {
-          params: { page: 1, pageSize: 100, sort: "displayName:asc" },
-        })
-      ).data,
-  });
-  const groups = useQuery({
-    queryKey: ["eligible-call-groups"],
-    queryFn: async () =>
-      (
-        await api.get<PageResponse<ContactGroup>>("/contact-groups", {
-          params: { page: 1, pageSize: 100, sort: "name:asc" },
-        })
-      ).data,
-  });
-  const devices = useQuery({
-    queryKey: ["eligible-call-devices"],
-    queryFn: async () =>
-      (
-        await api.get<PageResponse<Device>>("/devices", {
-          params: { page: 1, pageSize: 100, sort: "label:asc" },
-        })
-      ).data,
-  });
-  const [targetCategory, setTargetCategory] = useState<
-    "users" | "contacts" | "groups" | "devices"
-  >("users");
-  const [groupExpansions, setGroupExpansions] = useState<
-    Record<string, ContactGroup>
-  >({});
   const canRecord = (sessionUser?.permissions ?? []).includes("call.record");
-  // Every other organization member is listed, not just active ones, so an
-  // admin can see who exists. Only active users can actually be invited — the
-  // backend rejects invited/disabled ones — so those rows are shown but
-  // disabled with an explanation instead of being hidden outright.
-  const eligibleUsers = (users.data?.data ?? []).filter(
-    (user) => user.id !== sessionUser?.id,
-  );
-  // A contact with no paired device can never actually be reached — ringing
-  // only ever targets devices/users, never a bare contact — so it's excluded
-  // outright rather than shown as an unusable dead end.
-  const contactsWithDevices = (contacts.data?.data ?? []).filter(
-    (contact) => (contact.deviceCount ?? 0) > 0,
-  );
+  const preview = useQuery({
+    queryKey: ["consultation-preview", form],
+    enabled: form.targets.length > 0,
+    queryFn: async () =>
+      (await api.post<ConsultationPreview>("/calls/preview", form)).data,
+  });
   const create = useMutation({
     mutationFn: async () =>
       (await api.post<CallConnectionResponse>("/calls", form)).data,
@@ -277,50 +245,44 @@ function StartConsultationDialog({ onStarted }: { onStarted: () => void }) {
     },
   });
   const canSubmit =
-    form.invitedUserIds.length +
-      form.invitedDeviceIds.length +
-      form.invitedContactIds.length +
-      form.invitedGroupIds.length >
-      0 &&
-    form.consentAcknowledged &&
+    form.targets.length > 0 &&
+    (form.recordingMode === "off" || form.consentAcknowledged) &&
+    preview.isSuccess &&
     !create.isPending;
 
-  function toggleInvite(id: string) {
+  function toggleTarget(target: ConsultationTarget) {
+    if (!target.selectable) return;
     setForm((current) => ({
       ...current,
-      invitedUserIds: current.invitedUserIds.includes(id)
-        ? current.invitedUserIds.filter((value) => value !== id)
-        : [...current.invitedUserIds, id],
+      targets: current.targets.some((selection) => selection.key === target.key)
+        ? current.targets.filter((selection) => selection.key !== target.key)
+        : [...current.targets, { key: target.key }],
     }));
   }
 
-  function toggleTarget(
-    key: "invitedDeviceIds" | "invitedContactIds" | "invitedGroupIds",
-    id: string,
-  ) {
+  function toggleRoute(target: ConsultationTarget, routeId: string) {
     setForm((current) => ({
       ...current,
-      [key]: current[key].includes(id)
-        ? current[key].filter((value) => value !== id)
-        : [...current[key], id],
+      targets: current.targets.flatMap((selection) => {
+        if (selection.key !== target.key) return [selection];
+        const selectedIds =
+          selection.routeIds ?? target.routes.map((route) => route.id);
+        const next = selectedIds.includes(routeId)
+          ? selectedIds.filter((id) => id !== routeId)
+          : [...selectedIds, routeId];
+        return next.length ? [{ ...selection, routeIds: next }] : [];
+      }),
     }));
-    if (key === "invitedGroupIds" && !form.invitedGroupIds.includes(id)) {
-      void queryClient
-        .fetchQuery({
-          queryKey: ["contact-group", id],
-          queryFn: async () =>
-            (await api.get<ContactGroup>(`/contact-groups/${id}`)).data,
-        })
-        .then((group) =>
-          setGroupExpansions((current) => ({ ...current, [id]: group })),
-        );
-    }
   }
+
+  const visibleTargets = (targets.data ?? []).filter(
+    (target) => !callableOnly || target.selectable,
+  );
 
   return (
     <DialogContent
       title="Start a consultation"
-      description="Choose organization people, contacts, groups, or paired devices. Offline devices remain callable but may not answer."
+      description="Choose who you want to consult. FIELDLINE resolves the authenticated portal or device routes that can reach them."
       className="max-w-2xl"
     >
       <form
@@ -422,188 +384,99 @@ function StartConsultationDialog({ onStarted }: { onStarted: () => void }) {
 
         <fieldset>
           <legend className="flex items-center gap-2 text-[13px] font-medium text-[#28475e]">
-            <UserRound size={15} /> Consultation targets
+            <UserRound size={15} /> Who do you want to consult?
           </legend>
-          <div className="mt-2 grid grid-cols-4 gap-1 rounded-lg bg-[#edf2f5] p-1">
-            {(
-              [
-                ["users", "People", UserRound],
-                ["contacts", "Contacts", ContactRound],
-                ["groups", "Groups", UsersRound],
-                ["devices", "Devices", Glasses],
-              ] as const
-            ).map(([value, label, Icon]) => (
-              <button
-                type="button"
-                key={value}
-                onClick={() => setTargetCategory(value)}
-                aria-pressed={targetCategory === value}
-                className={cn(
-                  "flex cursor-pointer items-center justify-center gap-1.5 rounded-md px-2 py-2 text-[11px]",
-                  targetCategory === value
-                    ? "bg-white font-medium text-[#173b57] shadow-sm"
-                    : "text-[#667987]",
-                )}
-              >
-                <Icon size={13} /> {label}
-              </button>
-            ))}
+          <div className="mt-2 flex flex-col gap-2 sm:flex-row">
+            <label className="relative block flex-1">
+              <Search
+                size={14}
+                className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[#667987]"
+              />
+              <span className="sr-only">Search consultation participants</span>
+              <input
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
+                placeholder="Search people, groups, devices or references"
+                className="h-10 w-full rounded-md border border-[#c7d5de] bg-white pl-9 pr-3 text-[13px] outline-none focus:border-[#3f7ca6] focus:ring-1 focus:ring-[#3f7ca6]"
+              />
+            </label>
+            <label className="flex min-h-10 cursor-pointer items-center gap-2 rounded-md border border-[#c7d5de] px-3 text-[11px] text-[#435d70]">
+              <input
+                type="checkbox"
+                checked={callableOnly}
+                onChange={(event) => setCallableOnly(event.target.checked)}
+                className="size-4 accent-[#3f7ca6]"
+              />
+              Callable only
+            </label>
           </div>
-          <div className="mt-2 max-h-44 overflow-y-auto rounded-lg border border-[#c7d5de]">
-            {targetCategory === "users" && users.isPending ? (
+          <div className="mt-2 max-h-64 overflow-y-auto rounded-lg border border-[#c7d5de]">
+            {targets.isPending ? (
               <p className="p-4 text-[12px] text-[#667987]">
-                Loading available teammates…
+                Resolving available participants…
               </p>
-            ) : targetCategory === "users" && users.isError ? (
-              <p className="p-4 text-[12px] text-[#874343]">
-                Teammates could not be loaded.
-              </p>
-            ) : targetCategory === "users" && eligibleUsers.length === 0 ? (
+            ) : targets.isError ? (
+              <div className="p-4 text-[12px] text-[#874343]">
+                Participants could not be resolved.
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="quiet"
+                  onClick={() => void targets.refetch()}
+                >
+                  Try again
+                </Button>
+              </div>
+            ) : visibleTargets.length === 0 ? (
               <p className="p-4 text-[12px] text-[#667987]">
-                No other users exist in this organization yet.
+                No matching participants. Uncheck “Callable only” to see setup
+                problems.
               </p>
-            ) : targetCategory === "users" ? (
-              eligibleUsers.map((user) => {
-                const selected = form.invitedUserIds.includes(user.id);
-                const selectable = user.status === "active";
+            ) : (
+              visibleTargets.map((target) => {
+                const selection = form.targets.find(
+                  (candidate) => candidate.key === target.key,
+                );
                 return (
-                  <button
-                    key={user.id}
-                    type="button"
-                    aria-pressed={selected}
-                    disabled={!selectable}
-                    title={
-                      selectable
-                        ? undefined
-                        : user.status === "invited"
-                          ? "Pending invitation acceptance — cannot be invited yet"
-                          : "Disabled — cannot be invited"
-                    }
-                    onClick={() => toggleInvite(user.id)}
-                    className={cn(
-                      "flex w-full items-center gap-3 border-b border-[#e1e8ed] px-3 py-2.5 text-left last:border-0",
-                      selectable
-                        ? "cursor-pointer hover:bg-[#f6f9fb]"
-                        : "cursor-not-allowed opacity-50",
-                    )}
-                  >
-                    <span
-                      className={cn(
-                        "grid size-5 place-items-center rounded border",
-                        selected
-                          ? "border-[#3f7ca6] bg-[#3f7ca6] text-white"
-                          : "border-[#b8c8d3] bg-white text-transparent",
-                      )}
-                    >
-                      <Check size={13} />
-                    </span>
-                    <span className="min-w-0">
-                      <span className="block text-[13px] font-medium text-[#173b57]">
-                        {user.firstName} {user.lastName}
-                      </span>
-                      <span className="block truncate text-[11px] text-[#667987]">
-                        {user.email}
-                        {!selectable && ` · ${user.status}`}
-                      </span>
-                    </span>
-                  </button>
+                  <ConsultationTargetRow
+                    key={target.key}
+                    target={target}
+                    selection={selection}
+                    onToggle={() => toggleTarget(target)}
+                    onToggleRoute={(routeId) => toggleRoute(target, routeId)}
+                  />
                 );
               })
-            ) : targetCategory === "contacts" &&
-              contactsWithDevices.length === 0 ? (
-              <p className="p-4 text-[12px] text-[#667987]">
-                No contacts with a registered device yet. A contact needs at
-                least one device before it can be reached in a consultation.
-              </p>
-            ) : targetCategory === "contacts" ? (
-              contactsWithDevices.map((contact) => (
-                <TargetRow
-                  key={contact.id}
-                  selected={form.invitedContactIds.includes(contact.id)}
-                  title={contact.displayName}
-                  detail={
-                    contact.email ?? contact.phone ?? "Organization contact"
-                  }
-                  onClick={() => toggleTarget("invitedContactIds", contact.id)}
-                />
-              ))
-            ) : targetCategory === "groups" ? (
-              (groups.data?.data ?? []).map((group) => (
-                <TargetRow
-                  key={group.id}
-                  selected={form.invitedGroupIds.includes(group.id)}
-                  title={group.name}
-                  detail={`${group.memberCount ?? 0} contacts · expands before creation`}
-                  onClick={() => toggleTarget("invitedGroupIds", group.id)}
-                />
-              ))
-            ) : (
-              (devices.data?.data ?? [])
-                .filter((device) => device.status !== "unprovisioned")
-                .map((device) => (
-                  <TargetRow
-                    key={device.id}
-                    selected={form.invitedDeviceIds.includes(device.id)}
-                    title={device.label}
-                    detail={
-                      device.status === "online"
-                        ? `Online · ${device.contact?.displayName ?? "Unassigned"}`
-                        : `${device.lastSeenAt ? `Last seen ${formatDate(device.lastSeenAt)}` : "Offline"} · may not answer`
-                    }
-                    onClick={() => toggleTarget("invitedDeviceIds", device.id)}
-                  />
-                ))
             )}
           </div>
-          {form.invitedGroupIds.length > 0 && (
-            <div className="mt-3 rounded-lg border border-[#b9cedb] bg-[#f6f9fb] p-3">
-              <p className="text-[11px] font-medium text-[#28475e]">
-                Concrete group expansion
-              </p>
-              {form.invitedGroupIds.map((id) => {
-                const group = groupExpansions[id];
-                const memberIds = new Set(
-                  (group?.members ?? []).map((member) => member.id),
-                );
-                const pairedDevices = (devices.data?.data ?? []).filter(
-                  (device) =>
-                    device.status !== "unprovisioned" &&
-                    memberIds.has(device.contactId),
-                );
-                return (
-                  <p key={id} className="mt-1 text-[11px] text-[#667987]">
-                    {group
-                      ? `${group.name}: contacts — ${(group.members ?? []).map((member) => member.displayName).join(", ") || "none"}; paired devices — ${pairedDevices.map((device) => device.label).join(", ") || "none"}`
-                      : "Loading contacts and their paired devices…"}
-                  </p>
-                );
-              })}
-              <p className="mt-2 text-[10px] text-[#667987]">
-                Each named contact and paired device is copied into the
-                invitation list; later group edits cannot change this call.
-              </p>
-            </div>
+          {form.targets.length > 0 && (
+            <ConsultationPreviewPanel preview={preview} />
           )}
         </fieldset>
 
-        <label className="flex cursor-pointer items-start gap-3 rounded-lg border border-[#d8c7a8] bg-[#fbf6ed] p-3">
-          <input
-            type="checkbox"
-            checked={form.consentAcknowledged}
-            onChange={(event) =>
-              setForm((current) => ({
-                ...current,
-                consentAcknowledged: event.target.checked,
-              }))
-            }
-            className="mt-0.5 size-4 accent-[#3f7ca6]"
-          />
-          <span className="text-[11px] leading-5 text-[#624f30]">
-            I have confirmed that participants understand this consultation’s
-            <strong className="font-medium"> {form.recordingMode}</strong>{" "}
-            capture setting and consent to it.
-          </span>
-        </label>
+        {form.recordingMode !== "off" && (
+          <label className="flex cursor-pointer items-start gap-3 rounded-lg border border-[#d8c7a8] bg-[#fbf6ed] p-3">
+            <input
+              type="checkbox"
+              checked={form.consentAcknowledged}
+              onChange={(event) =>
+                setForm((current) => ({
+                  ...current,
+                  consentAcknowledged: event.target.checked,
+                }))
+              }
+              className="mt-0.5 size-4 accent-[#3f7ca6]"
+            />
+            <span className="text-[11px] leading-5 text-[#624f30]">
+              I have confirmed that participants understand this consultation’s
+              <strong className="font-medium">
+                {" "}
+                {form.recordingMode}
+              </strong>{" "}
+              capture setting and consent to it.
+            </span>
+          </label>
+        )}
 
         {create.isError && (
           <p role="alert" className="text-[12px] text-[#874343]">
@@ -620,42 +493,142 @@ function StartConsultationDialog({ onStarted }: { onStarted: () => void }) {
   );
 }
 
-function TargetRow({
-  selected,
-  title,
-  detail,
-  onClick,
+export function ConsultationTargetRow({
+  target,
+  selection,
+  onToggle,
+  onToggleRoute,
 }: {
-  selected: boolean;
-  title: string;
-  detail: string;
-  onClick: () => void;
+  target: ConsultationTarget;
+  selection?: ConsultationTargetSelection;
+  onToggle: () => void;
+  onToggleRoute: (routeId: string) => void;
 }) {
+  const Icon =
+    target.targetType === "group"
+      ? UsersRound
+      : target.targetType === "endpoint"
+        ? Glasses
+        : UserRound;
+  const selectedRouteIds =
+    selection?.routeIds ?? target.routes.map((route) => route.id);
   return (
-    <button
-      type="button"
-      aria-pressed={selected}
-      onClick={onClick}
-      className="flex w-full cursor-pointer items-center gap-3 border-b border-[#e1e8ed] px-3 py-2.5 text-left last:border-0 hover:bg-[#f6f9fb]"
-    >
-      <span
+    <div className="border-b border-[#e1e8ed] last:border-0">
+      <button
+        type="button"
+        aria-pressed={Boolean(selection)}
+        disabled={!target.selectable}
+        title={target.unavailableReason ?? undefined}
+        onClick={onToggle}
         className={cn(
-          "grid size-5 place-items-center rounded border",
-          selected
-            ? "border-[#3f7ca6] bg-[#3f7ca6] text-white"
-            : "border-[#b8c8d3] bg-white text-transparent",
+          "flex w-full items-center gap-3 px-3 py-2.5 text-left",
+          target.selectable
+            ? "cursor-pointer hover:bg-[#f6f9fb]"
+            : "cursor-not-allowed bg-[#fafbfc] opacity-65",
         )}
       >
-        <Check size={13} />
-      </span>
-      <span className="min-w-0">
-        <span className="block text-[13px] font-medium text-[#173b57]">
-          {title}
+        <span
+          className={cn(
+            "grid size-5 shrink-0 place-items-center rounded border",
+            selection
+              ? "border-[#3f7ca6] bg-[#3f7ca6] text-white"
+              : "border-[#b8c8d3] bg-white text-transparent",
+          )}
+        >
+          <Check size={13} />
         </span>
-        <span className="block truncate text-[11px] text-[#667987]">
-          {detail}
+        <span className="grid size-8 shrink-0 place-items-center rounded-md bg-[#edf2f5] text-[#435d70]">
+          <Icon size={15} />
         </span>
-      </span>
-    </button>
+        <span className="min-w-0 flex-1">
+          <span className="flex items-center gap-2">
+            <span className="truncate text-[13px] font-medium text-[#173b57]">
+              {target.displayName}
+            </span>
+            <Badge>{target.availability}</Badge>
+          </span>
+          <span className="mt-0.5 block truncate text-[11px] text-[#667987]">
+            {target.unavailableReason ?? target.detail}
+          </span>
+        </span>
+      </button>
+      {selection && target.routes.length > 1 && (
+        <div className="space-y-1 bg-[#f6f9fb] px-12 py-2">
+          <p className="text-[10px] font-medium uppercase tracking-wide text-[#667987]">
+            Ring endpoints
+          </p>
+          {target.routes.map((route) => (
+            <label
+              key={`${route.type}:${route.id}`}
+              className="flex cursor-pointer items-center gap-2 text-[11px] text-[#435d70]"
+            >
+              <input
+                type="checkbox"
+                checked={selectedRouteIds.includes(route.id)}
+                onChange={() => onToggleRoute(route.id)}
+                className="size-3.5 accent-[#3f7ca6]"
+              />
+              {route.label} · {route.availability}
+            </label>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function ConsultationPreviewPanel({
+  preview,
+}: {
+  preview: ReturnType<typeof useQuery<ConsultationPreview>>;
+}) {
+  if (preview.isPending) {
+    return (
+      <p className="mt-3 rounded-lg border border-[#d7e1e8] bg-[#f6f9fb] p-3 text-[11px] text-[#667987]">
+        Validating participants and endpoints…
+      </p>
+    );
+  }
+  if (preview.isError) {
+    return (
+      <div className="mt-3 flex items-start gap-2 rounded-lg border border-[#dababa] bg-[#fbf1f1] p-3 text-[11px] text-[#874343]">
+        <CircleAlert size={15} className="mt-0.5 shrink-0" />
+        <span>{apiErrorMessage(preview.error)}</span>
+      </div>
+    );
+  }
+  return (
+    <div className="mt-3 rounded-lg border border-[#b9cedb] bg-[#f6f9fb] p-3">
+      <div className="flex items-center justify-between gap-3">
+        <p className="text-[11px] font-medium text-[#28475e]">
+          Resolved consultation
+        </p>
+        <p className="text-[10px] text-[#667987]">
+          {preview.data.logicalInviteeCount} people ·{" "}
+          {preview.data.deliveryCount} endpoints
+        </p>
+      </div>
+      <div className="mt-2 space-y-2">
+        {preview.data.invitees.map((invitee) => (
+          <div key={invitee.identityKey} className="text-[11px] text-[#435d70]">
+            <span className="font-medium">{invitee.displayName}</span>
+            <span className="text-[#667987]">
+              {" "}
+              — {invitee.routes.map((route) => route.label).join(", ")}
+            </span>
+          </div>
+        ))}
+      </div>
+      {preview.data.warnings.map((warning) => (
+        <p key={warning} className="mt-2 text-[10px] text-[#825513]">
+          {warning}
+        </p>
+      ))}
+      <p className="mt-2 text-[10px] text-[#667987]">
+        The server revalidates these routes when the room opens. Group
+        membership is copied into this consultation so later edits cannot change
+        it.
+      </p>
+    </div>
   );
 }

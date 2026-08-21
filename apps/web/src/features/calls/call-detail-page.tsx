@@ -3,7 +3,6 @@ import { ArrowLeft, Cloud, PhoneIncoming, Users } from "lucide-react";
 import { Link, useParams } from "react-router-dom";
 import { api } from "../../api/client";
 import type { Call, CallAsset, CallParticipant } from "../../api/types";
-import { Can } from "../../components/permissions/can";
 import { ErrorState, LoadingState } from "../../components/state/state-panel";
 import { Badge } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
@@ -60,14 +59,13 @@ export function CallDetailPage() {
         </div>
         <div className="flex items-center gap-3">
           <Badge>{call.data.status}</Badge>
-          {call.data.status === "ringing" && (
-            <Can permission="call.join">
-              <Button asChild size="sm">
-                <Link to={`/calls/${call.data.id}/live`}>
-                  <PhoneIncoming size={15} /> Join
-                </Link>
-              </Button>
-            </Can>
+          {call.data.joinability?.canJoin && (
+            <Button asChild size="sm">
+              <Link to={`/calls/${call.data.id}/live`}>
+                <PhoneIncoming size={15} />
+                {call.data.joinability.action === "rejoin" ? "Rejoin" : "Join"}
+              </Link>
+            </Button>
           )}
         </div>
       </header>
@@ -125,6 +123,8 @@ export function CallDetailPage() {
                       </p>
                       <p className="mt-1 text-[11px] text-[#667987]">
                         {participant.participantType} · {participant.role}
+                        {participant.endpointLabel &&
+                          ` · ${participant.endpointLabel}`}
                       </p>
                     </div>
                     <p className="text-right text-[11px] text-[#667987]">

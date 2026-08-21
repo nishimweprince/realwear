@@ -6,6 +6,7 @@ import { Organization } from './organization.entity';
 import { User } from './user.entity';
 import { Device } from './device.entity';
 import { Contact } from './contact.entity';
+import { CallInvitee } from './call-invitee.entity';
 
 @Entity('call_invitations')
 @Check(
@@ -37,6 +38,18 @@ export class CallInvitation extends BaseEntity {
 
   @ManyToOne(() => Call, (call) => call.invitations, { onDelete: 'CASCADE' })
   call!: Call;
+
+  // Nullable only for historical rows created before logical invitees were
+  // introduced. All newly created delivery rows must have an invitee.
+  @Index()
+  @Column({ type: 'uuid', nullable: true })
+  inviteeId!: string | null;
+
+  @ManyToOne(() => CallInvitee, (invitee) => invitee.deliveries, {
+    onDelete: 'SET NULL',
+    nullable: true,
+  })
+  invitee!: CallInvitee | null;
 
   @Column({ type: 'uuid', nullable: true })
   invitedUserId!: string | null;

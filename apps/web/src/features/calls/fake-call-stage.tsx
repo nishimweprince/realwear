@@ -57,7 +57,10 @@ export function FakeCallStage({
                 </p>
               </div>
               <span className="absolute bottom-3 left-3 rounded-full bg-[#112f43]/80 px-2.5 py-1 text-[10px] text-white">
-                {participant.displayName} · {participant.role}
+                {participant.displayName}
+                {participant.endpointLabel &&
+                  ` — ${participant.endpointLabel}`}{" "}
+                · {participant.role}
               </span>
             </div>
           ))}

@@ -23,6 +23,7 @@
     "seed": "ts-node -r tsconfig-paths/register src/database/seed.ts",
     "email:dev": "email dev --dir src/email/templates --port 3002",
     "backfill:device-ids": "ts-node -r tsconfig-paths/register src/database/scripts/backfill-device-internal-ids.ts",
+    "backfill:contact-user-links": "ts-node -r tsconfig-paths/register src/database/scripts/backfill-contact-user-links.ts",
     "test": "jest",
     "test:watch": "jest --watch",
     "test:cov": "jest --coverage",

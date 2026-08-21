@@ -24,6 +24,7 @@ import {
 } from '../rbac/permission-catalog';
 import { OnboardOrganizationDto } from './dto/onboard-organization.dto';
 import { UpdateOrganizationDto } from './dto/update-organization.dto';
+import { ConsultationTargetService } from '../calls/consultation-target.service';
 
 @Injectable()
 export class OrganizationsService {
@@ -35,6 +36,7 @@ export class OrganizationsService {
     @InjectRepository(Contact) private readonly contacts: Repository<Contact>,
     @InjectRepository(Device) private readonly devices: Repository<Device>,
     private readonly dataSource: DataSource,
+    private readonly consultationTargets: ConsultationTargetService,
   ) {}
 
   async onboard(input: OnboardOrganizationDto) {
@@ -126,21 +128,28 @@ export class OrganizationsService {
   }
 
   async readiness(organizationId: string) {
-    const [organization, activeUsers, contacts, devices, roleAssignments] =
-      await Promise.all([
-        this.current(organizationId),
-        this.users.count({
-          where: { organizationId, status: UserStatus.Active },
-        }),
-        this.contacts.count({ where: { organizationId } }),
-        this.devices.count({ where: { organizationId } }),
-        this.users
-          .createQueryBuilder('user')
-          .innerJoin('user.roles', 'role')
-          .where('user.organizationId = :organizationId', { organizationId })
-          .andWhere('user.status = :status', { status: UserStatus.Active })
-          .getCount(),
-      ]);
+    const [
+      organization,
+      activeUsers,
+      contacts,
+      devices,
+      roleAssignments,
+      callableTargets,
+    ] = await Promise.all([
+      this.current(organizationId),
+      this.users.count({
+        where: { organizationId, status: UserStatus.Active },
+      }),
+      this.contacts.count({ where: { organizationId } }),
+      this.devices.count({ where: { organizationId } }),
+      this.users
+        .createQueryBuilder('user')
+        .innerJoin('user.roles', 'role')
+        .where('user.organizationId = :organizationId', { organizationId })
+        .andWhere('user.status = :status', { status: UserStatus.Active })
+        .getCount(),
+      this.consultationTargets.countCallableTargets(organizationId),
+    ]);
 
     const stages = [
       {
@@ -185,12 +194,16 @@ export class OrganizationsService {
       },
       {
         key: 'devices',
-        label: 'Devices',
-        complete: devices > 0,
+        label: 'Callable targets',
+        complete: callableTargets > 0,
         evidence:
-          devices + ' registered ' + (devices === 1 ? 'device' : 'devices'),
+          callableTargets +
+          ' callable ' +
+          (callableTargets === 1 ? 'target' : 'targets') +
+          ` · ${devices} registered ${devices === 1 ? 'device' : 'devices'}`,
         href: '/devices',
-        action: devices > 0 ? 'Manage devices' : 'Register a device',
+        action:
+          callableTargets > 0 ? 'Manage endpoints' : 'Provision an endpoint',
       },
     ];
     const ready = stages.every((stage) => stage.complete);

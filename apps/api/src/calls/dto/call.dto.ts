@@ -1,5 +1,6 @@
 import { Type } from 'class-transformer';
 import {
+  ArrayMaxSize,
   ArrayUnique,
   IsArray,
   IsBoolean,
@@ -10,12 +11,14 @@ import {
   IsUUID,
   Max,
   Min,
+  ValidateNested,
 } from 'class-validator';
 import {
   AssetResourceType,
   CallMode,
   RecordingMode,
 } from '../../database/entities';
+import { ConsultationTargetSelectionDto } from './consultation-target.dto';
 
 export class CreateCallDto {
   @IsEnum(CallMode)
@@ -27,6 +30,13 @@ export class CreateCallDto {
 
   @IsBoolean()
   consentAcknowledged!: boolean;
+
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(100)
+  @ValidateNested({ each: true })
+  @Type(() => ConsultationTargetSelectionDto)
+  targets: ConsultationTargetSelectionDto[] = [];
 
   @IsOptional()
   @IsArray()
@@ -59,6 +69,13 @@ export class DeviceCreateCallDto {
 
   @IsOptional()
   @IsArray()
+  @ArrayMaxSize(100)
+  @ValidateNested({ each: true })
+  @Type(() => ConsultationTargetSelectionDto)
+  targets: ConsultationTargetSelectionDto[] = [];
+
+  @IsOptional()
+  @IsArray()
   @ArrayUnique()
   @IsUUID('4', { each: true })
   invitedUserIds: string[] = [];
@@ -74,6 +91,12 @@ export class DeviceCreateCallDto {
   @ArrayUnique()
   @IsUUID('4', { each: true })
   invitedContactIds: string[] = [];
+
+  @IsOptional()
+  @IsArray()
+  @ArrayUnique()
+  @IsUUID('4', { each: true })
+  invitedGroupIds: string[] = [];
 }
 
 export enum InvitationResponse {

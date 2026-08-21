@@ -41,6 +41,12 @@ export class CallParticipant {
   @Column({ type: 'uuid', nullable: true })
   contactId!: string | null;
 
+  @Column({ type: 'varchar', length: 160, nullable: true })
+  displayNameSnapshot!: string | null;
+
+  @Column({ type: 'varchar', length: 120, nullable: true })
+  endpointLabelSnapshot!: string | null;
+
   @Index()
   @Column({ type: 'varchar', length: 255, nullable: true })
   mediaIdentity!: string | null;

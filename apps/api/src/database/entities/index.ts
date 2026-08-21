@@ -1,6 +1,7 @@
 export * from './audit-log.entity';
 export * from './call-asset.entity';
 export * from './call-invitation.entity';
+export * from './call-invitee.entity';
 export * from './call-participant.entity';
 export * from './call.entity';
 export * from './contact-group.entity';
@@ -25,6 +26,7 @@ export * from './user-invitation.entity';
 import { AuditLog } from './audit-log.entity';
 import { CallAsset } from './call-asset.entity';
 import { CallInvitation } from './call-invitation.entity';
+import { CallInvitee } from './call-invitee.entity';
 import { CallParticipant } from './call-participant.entity';
 import { Call } from './call.entity';
 import { ContactGroup } from './contact-group.entity';
@@ -62,6 +64,7 @@ export const ENTITIES = [
   DeviceSession,
   ControlGrant,
   Call,
+  CallInvitee,
   CallInvitation,
   CallParticipant,
   CallAsset,

@@ -13,6 +13,7 @@ export function usePageQuery<T>(
   path: string,
   state: DataTableState,
   filters?: Record<string, string>,
+  pollWhen?: (data: PageResponse<T>) => boolean,
 ) {
   return useQuery({
     queryKey: [key, state, filters],
@@ -32,6 +33,8 @@ export function usePageQuery<T>(
       return data;
     },
     placeholderData: (previous) => previous,
+    refetchInterval: (query) =>
+      query.state.data && pollWhen?.(query.state.data) ? 3_000 : false,
   });
 }
 

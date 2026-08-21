@@ -72,7 +72,18 @@ export enum CallInvitationStatus {
   Accepted = 'accepted',
   Declined = 'declined',
   Cancelled = 'cancelled',
+  Superseded = 'superseded',
   Expired = 'expired',
+}
+
+export enum CallInviteeStatus {
+  Invited = 'invited',
+  Accepted = 'accepted',
+  Joined = 'joined',
+  Declined = 'declined',
+  Cancelled = 'cancelled',
+  Expired = 'expired',
+  Unreachable = 'unreachable',
 }
 
 export enum ParticipantType {

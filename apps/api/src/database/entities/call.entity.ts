@@ -10,6 +10,7 @@ import { BaseEntity } from '../../common/entities/base.entity';
 import { CallMode, CallStatus, RecordingMode } from './enums';
 import { CallAsset } from './call-asset.entity';
 import { CallInvitation } from './call-invitation.entity';
+import { CallInvitee } from './call-invitee.entity';
 import { CallParticipant } from './call-participant.entity';
 import { Device } from './device.entity';
 import { Organization } from './organization.entity';
@@ -66,6 +67,9 @@ export class Call extends BaseEntity {
 
   @OneToMany(() => CallInvitation, (invitation) => invitation.call)
   invitations!: CallInvitation[];
+
+  @OneToMany(() => CallInvitee, (invitee) => invitee.call)
+  invitees!: CallInvitee[];
 
   @OneToMany(() => CallAsset, (asset) => asset.call)
   assets!: CallAsset[];

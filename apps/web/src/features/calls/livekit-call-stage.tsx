@@ -80,7 +80,7 @@ export function LiveKitCallStage({
   );
 }
 
-function LiveRoomContents({
+export function LiveRoomContents({
   call,
   onEnd,
   ending,

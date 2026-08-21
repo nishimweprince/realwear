@@ -2,7 +2,7 @@
 
 Phase 3 is a working headset and remote-control vertical slice: RealWear endpoints can be provisioned as separate device principals, report authoritative presence, ring and initiate consultations, join through LiveKit, and accept time-boxed camera instructions only after wearer approval. The platform now also includes the tenant invitation, password recovery/change, session-management, React Email, and Resend delivery vertical slice while preserving every Phase 1–3 workflow.
 
-The source specification is [consultation-platform-spec.md](./consultation-platform-spec.md). Phase 2’s runtime/security design is in [docs/phase-2-architecture.md](./docs/phase-2-architecture.md), and its two-pass visual design note is in [docs/phase-2-design-note.md](./docs/phase-2-design-note.md). Phase 3 is defined by [docs/phase-3-architecture.md](./docs/phase-3-architecture.md), [docs/phase-3-design-note.md](./docs/phase-3-design-note.md), and [docs/phase-3-implementation-prompt.md](./docs/phase-3-implementation-prompt.md).
+The source specification is [consultation-platform-spec.md](./consultation-platform-spec.md). Phase 2’s runtime/security design is in [docs/phase-2-architecture.md](./docs/phase-2-architecture.md), and its two-pass visual design note is in [docs/phase-2-design-note.md](./docs/phase-2-design-note.md). Phase 3 is defined by [docs/phase-3-architecture.md](./docs/phase-3-architecture.md), [docs/phase-3-design-note.md](./docs/phase-3-design-note.md), and [docs/phase-3-implementation-prompt.md](./docs/phase-3-implementation-prompt.md). The current identity and invitation model is documented in [docs/person-first-consultation-architecture.md](./docs/person-first-consultation-architecture.md).
 
 ## Workspace
 
@@ -134,20 +134,21 @@ LiveKit webhooks—not browser claims—drive participant sessions and call acti
 
 ## Commands
 
-| Command                              | Result                                                              |
-| ------------------------------------ | ------------------------------------------------------------------- |
-| `npm run dev`                        | Start API, worker, and web watchers                                 |
-| `npm run build`                      | Build every workspace                                               |
-| `npm run typecheck`                  | Type-check every workspace                                          |
-| `npm run lint`                       | Run API ESLint and web Oxlint                                       |
-| `npm test`                           | Run API unit and web component tests                                |
-| `npm run test:e2e`                   | Run PostgreSQL API integration tests, then Playwright browser tests |
-| `npm run format`                     | Format the workspace                                                |
-| `npm run format:check`               | Verify formatting                                                   |
-| `npm run db:schema:log`              | Preview SQL needed to align PostgreSQL with the entities            |
-| `npm run db:schema:sync`             | Explicitly align PostgreSQL with the entities                       |
-| `npm run db:seed`                    | Create the demo tenant and operational records                      |
-| `npm run email:dev -w @realwear/api` | Preview backend React Email templates locally                       |
+| Command                                                | Result                                                              |
+| ------------------------------------------------------ | ------------------------------------------------------------------- |
+| `npm run dev`                                          | Start API, worker, and web watchers                                 |
+| `npm run build`                                        | Build every workspace                                               |
+| `npm run typecheck`                                    | Type-check every workspace                                          |
+| `npm run lint`                                         | Run API ESLint and web Oxlint                                       |
+| `npm test`                                             | Run API unit and web component tests                                |
+| `npm run test:e2e`                                     | Run PostgreSQL API integration tests, then Playwright browser tests |
+| `npm run format`                                       | Format the workspace                                                |
+| `npm run format:check`                                 | Verify formatting                                                   |
+| `npm run db:schema:log`                                | Preview SQL needed to align PostgreSQL with the entities            |
+| `npm run db:schema:sync`                               | Explicitly align PostgreSQL with the entities                       |
+| `npm run db:seed`                                      | Create the demo tenant and operational records                      |
+| `npm run backfill:contact-user-links -w @realwear/api` | Preview safe contact/user identity links                            |
+| `npm run email:dev -w @realwear/api`                   | Preview backend React Email templates locally                       |
 
 The API integration suite uses `consultation_test` by default and drops/recreates that database schema. The Playwright suite expects the seeded development database and reuses running API/web servers; otherwise its configuration starts them.
 
@@ -173,7 +174,7 @@ Invitation resend and revoke are permission-checked tenant endpoints. Failed ema
 - Contact CRUD, contact-group CRUD/membership, and device CRUD
 - Hashed single-use headset pairing, revocable device credentials, dedicated device JWTs, and WebSocket heartbeats
 - Redis-fanned device rings/custody events with presence rebuilt from live sessions after restart
-- User/contact/group/device call targets, immutable group expansion, device participants, and device-initiated calls
+- Person-first user/contact identity mapping, unified server-owned target discovery and preview, logical invitees with multi-route delivery, immutable group expansion, device participants, and device-initiated calls
 - Wearer-granted, time-boxed zoom/torch/capture custody with monotonic LiveKit data frames and action audits
 - Voice-first native RealWear Kotlin source plus a device-protocol conformance harness
 - Server pagination, sorting, search, supported filters, and column visibility
