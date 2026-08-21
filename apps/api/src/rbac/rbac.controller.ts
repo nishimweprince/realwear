@@ -27,7 +27,7 @@ export class RbacController {
   ) {}
 
   @Get('permissions')
-  @RequirePermissions('role.read')
+  @RequirePermissions('permission.read')
   permissions() {
     return this.rbac.listPermissions();
   }

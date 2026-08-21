@@ -6,6 +6,8 @@ export interface SelectOption {
   value: string;
   label: string;
   disabled?: boolean;
+  /** Secondary text shown after the label, e.g. a country calling code. */
+  hint?: string;
 }
 
 export function Select({

@@ -11,16 +11,20 @@ import type { Contact } from "../../api/types";
 import { DataTable } from "../../components/data-table/data-table";
 import { useTableState } from "../../components/data-table/use-table-state";
 import { FormError, TextField } from "../../components/form/fields";
+import { PhoneField } from "../../components/form/phone-field";
 import { PageHeader } from "../../components/layout/page-header";
 import { Can } from "../../components/permissions/can";
 import { Button } from "../../components/ui/button";
 import { ConfirmationDialog } from "../../components/ui/confirmation-dialog";
 import { Dialog, DialogContent } from "../../components/ui/dialog";
+import { formatPhone, isPhoneValid } from "../../lib/phone";
 
 const contactSchema = z.object({
   displayName: z.string().min(2, "Enter the person or endpoint name"),
   email: z.email("Enter a valid email").or(z.literal("")),
-  phone: z.string(),
+  phone: z
+    .string()
+    .refine(isPhoneValid, "Enter a number that can be dialed in that country"),
   externalRef: z.string(),
 });
 type ContactForm = z.infer<typeof contactSchema>;
@@ -56,7 +60,9 @@ export function ContactsPage() {
         accessorKey: "phone",
         header: "Phone",
         cell: ({ getValue }) => (
-          <span className="text-sm">{getValue<string | null>() || "—"}</span>
+          <span className="text-sm">
+            {formatPhone(getValue<string | null>()) || "—"}
+          </span>
         ),
       },
       {
@@ -209,10 +215,12 @@ function ContactDialog({
           onSubmit={methods.handleSubmit((values) => save.mutate(values))}
         >
           <TextField<ContactForm> name="displayName" label="Display name" />
-          <div className="grid gap-4 sm:grid-cols-2">
-            <TextField<ContactForm> name="email" label="Email" type="email" />
-            <TextField<ContactForm> name="phone" label="Phone" />
-          </div>
+          <TextField<ContactForm> name="email" label="Email" type="email" />
+          <PhoneField<ContactForm>
+            name="phone"
+            label="Phone"
+            description="Stored in international format so any operator can dial it."
+          />
           <TextField<ContactForm>
             name="externalRef"
             label="External reference"

@@ -1,11 +1,14 @@
+import { Transform } from 'class-transformer';
 import {
   IsEmail,
   IsObject,
   IsOptional,
+  IsPhoneNumber,
   IsString,
   MaxLength,
   MinLength,
 } from 'class-validator';
+import { normalizePhoneNumber } from '../../common/utils/phone';
 
 export class CreateContactDto {
   @IsString()
@@ -18,7 +21,8 @@ export class CreateContactDto {
   email?: string;
 
   @IsOptional()
-  @IsString()
+  @Transform(({ value }) => normalizePhoneNumber(value))
+  @IsPhoneNumber()
   @MaxLength(40)
   phone?: string;
 
@@ -44,7 +48,8 @@ export class UpdateContactDto {
   email?: string;
 
   @IsOptional()
-  @IsString()
+  @Transform(({ value }) => normalizePhoneNumber(value))
+  @IsPhoneNumber()
   @MaxLength(40)
   phone?: string;
 

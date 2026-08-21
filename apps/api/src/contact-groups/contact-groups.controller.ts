@@ -52,7 +52,7 @@ export class ContactGroupsController {
   }
 
   @Put(':id/members')
-  @RequirePermissions('contactGroup.update')
+  @RequirePermissions('contactGroup.assign')
   setMembers(
     @Param('id') id: string,
     @Body() input: SetContactGroupMembersDto,

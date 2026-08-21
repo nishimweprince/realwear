@@ -10,6 +10,7 @@ import {
 } from "react-hook-form";
 import { cn } from "../../lib/utils";
 import { Combobox } from "../ui/combobox";
+import { controlClass, helpClass, labelClass } from "../ui/control";
 import { Select, type SelectOption } from "../ui/select";
 
 interface FieldProps<T extends FieldValues> {
@@ -18,12 +19,6 @@ interface FieldProps<T extends FieldValues> {
   description?: string;
   className?: string;
 }
-
-const controlClass =
-  "min-h-9 w-full rounded-md border border-[#b8c8d3] bg-white px-3 text-[13px] text-[#173b57] shadow-none placeholder:text-[#7d8e9a] focus:border-[#3f7ca6] focus:outline-none disabled:bg-[#eaf2f7]";
-
-const labelClass = "text-[13px] font-normal text-[#28475e]";
-const helpClass = "mt-1 text-[11px] text-[#667987]";
 
 export function TextField<T extends FieldValues>({
   name,

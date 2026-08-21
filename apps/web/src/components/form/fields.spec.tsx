@@ -4,7 +4,9 @@ import userEvent from "@testing-library/user-event";
 import { FormProvider, useForm } from "react-hook-form";
 import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
+import { isPhoneValid } from "../../lib/phone";
 import { TextField } from "./fields";
+import { PhoneField } from "./phone-field";
 
 const schema = z.object({ email: z.email("Enter a valid email") });
 type Values = z.infer<typeof schema>;
@@ -39,6 +41,57 @@ describe("form fields", () => {
       "true",
     );
     expect(onSubmit).not.toHaveBeenCalled();
+  });
+
+  it("rejects a number that cannot be dialed in the selected country", async () => {
+    const onSubmit = vi.fn();
+    const user = userEvent.setup();
+    const phoneSchema = z.object({
+      phone: z
+        .string()
+        .refine(
+          isPhoneValid,
+          "Enter a number that can be dialed in that country",
+        ),
+    });
+    type PhoneValues = z.infer<typeof phoneSchema>;
+
+    function PhoneForm() {
+      const methods = useForm<PhoneValues>({
+        resolver: zodResolver(phoneSchema),
+        defaultValues: { phone: "" },
+      });
+      return (
+        <FormProvider {...methods}>
+          <form onSubmit={methods.handleSubmit(onSubmit)}>
+            <PhoneField<PhoneValues> name="phone" label="Phone" />
+            <button type="submit">Save</button>
+          </form>
+        </FormProvider>
+      );
+    }
+
+    render(<PhoneForm />);
+    expect(
+      screen.getByRole("combobox", { name: "Country calling code" }),
+    ).toHaveTextContent("US +1");
+
+    await user.type(screen.getByLabelText("Phone"), "555");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+
+    expect(
+      screen.getByText("Enter a number that can be dialed in that country"),
+    ).toBeInTheDocument();
+    expect(onSubmit).not.toHaveBeenCalled();
+
+    await user.clear(screen.getByLabelText("Phone"));
+    await user.type(screen.getByLabelText("Phone"), "3125550142");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+
+    expect(onSubmit).toHaveBeenCalledWith(
+      { phone: "+13125550142" },
+      expect.anything(),
+    );
   });
 
   it("toggles password visibility from the field control", async () => {

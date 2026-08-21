@@ -21,6 +21,7 @@ import { Can } from "../../components/permissions/can";
 import { Button } from "../../components/ui/button";
 import { ConfirmationDialog } from "../../components/ui/confirmation-dialog";
 import { Dialog, DialogContent } from "../../components/ui/dialog";
+import { useSessionStore } from "../../stores/session-store";
 
 const groupSchema = z.object({
   name: z.string().min(2, "Enter a group name"),
@@ -181,6 +182,9 @@ function GroupDialog({
   contacts: Contact[];
   onSaved: () => void;
 }) {
+  const canAssignMembers = useSessionStore((state) =>
+    (state.user?.permissions ?? []).includes("contactGroup.assign"),
+  );
   const detail = useQuery({
     queryKey: ["contact-group", group?.id],
     enabled: Boolean(group),
@@ -201,9 +205,11 @@ function GroupDialog({
       const saved = group
         ? await api.patch<ContactGroup>("/contact-groups/" + group.id, payload)
         : await api.post<ContactGroup>("/contact-groups", payload);
-      await api.put("/contact-groups/" + saved.data.id + "/members", {
-        contactIds: values.contactIds,
-      });
+      if (canAssignMembers) {
+        await api.put("/contact-groups/" + saved.data.id + "/members", {
+          contactIds: values.contactIds,
+        });
+      }
     },
     onSuccess: onSaved,
     onError: (error) =>
@@ -221,16 +227,18 @@ function GroupDialog({
         >
           <TextField<GroupForm> name="name" label="Group name" />
           <TextareaField<GroupForm> name="description" label="Description" />
-          <MultiSelectField<GroupForm>
-            name="contactIds"
-            label="Members"
-            description="Select the contacts operators should see in this route."
-            options={contacts.map((contact) => ({
-              value: contact.id,
-              label: contact.displayName,
-              description: contact.externalRef ?? contact.email ?? undefined,
-            }))}
-          />
+          {canAssignMembers && (
+            <MultiSelectField<GroupForm>
+              name="contactIds"
+              label="Members"
+              description="Select the contacts operators should see in this route."
+              options={contacts.map((contact) => ({
+                value: contact.id,
+                label: contact.displayName,
+                description: contact.externalRef ?? contact.email ?? undefined,
+              }))}
+            />
+          )}
           <FormError message={methods.formState.errors.root?.message} />
           <div className="flex justify-end border-t border-[#d7e1e8] pt-4">
             <Button type="submit" disabled={save.isPending}>

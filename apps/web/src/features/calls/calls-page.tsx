@@ -196,6 +196,7 @@ function StartConsultationDialog({ onStarted }: { onStarted: () => void }) {
         })
       ).data,
   });
+  const canRecord = (sessionUser?.permissions ?? []).includes("call.record");
   const eligibleUsers = (users.data?.data ?? []).filter(
     (user) => user.status === "active" && user.id !== sessionUser?.id,
   );
@@ -280,6 +281,12 @@ function StartConsultationDialog({ onStarted }: { onStarted: () => void }) {
           <legend className="text-[13px] font-medium text-[#28475e]">
             Evidence capture
           </legend>
+          {!canRecord && (
+            <p className="mt-1 text-[11px] text-[#667987]">
+              Your role cannot enable capture, so this consultation saves no
+              media.
+            </p>
+          )}
           <div className="mt-2 grid gap-2 sm:grid-cols-3">
             {(
               [
@@ -287,33 +294,35 @@ function StartConsultationDialog({ onStarted }: { onStarted: () => void }) {
                 ["screenshots", Image, "Manual stills"],
                 ["full", Radio, "Full recording"],
               ] as const
-            ).map(([value, Icon, description]) => (
-              <button
-                key={value}
-                type="button"
-                aria-pressed={form.recordingMode === value}
-                onClick={() =>
-                  setForm((current) => ({
-                    ...current,
-                    recordingMode: value,
-                  }))
-                }
-                className={cn(
-                  "cursor-pointer rounded-lg border p-3 text-left transition-colors",
-                  form.recordingMode === value
-                    ? "border-[#3f7ca6] bg-[#edf5f8] ring-1 ring-[#3f7ca6]"
-                    : "border-[#c7d5de] hover:bg-[#f6f9fb]",
-                )}
-              >
-                <Icon size={16} className="text-[#3f7ca6]" />
-                <span className="mt-2 block text-[12px] font-medium capitalize text-[#173b57]">
-                  {value}
-                </span>
-                <span className="text-[10px] text-[#667987]">
-                  {description}
-                </span>
-              </button>
-            ))}
+            )
+              .filter(([value]) => canRecord || value === "off")
+              .map(([value, Icon, description]) => (
+                <button
+                  key={value}
+                  type="button"
+                  aria-pressed={form.recordingMode === value}
+                  onClick={() =>
+                    setForm((current) => ({
+                      ...current,
+                      recordingMode: value,
+                    }))
+                  }
+                  className={cn(
+                    "cursor-pointer rounded-lg border p-3 text-left transition-colors",
+                    form.recordingMode === value
+                      ? "border-[#3f7ca6] bg-[#edf5f8] ring-1 ring-[#3f7ca6]"
+                      : "border-[#c7d5de] hover:bg-[#f6f9fb]",
+                  )}
+                >
+                  <Icon size={16} className="text-[#3f7ca6]" />
+                  <span className="mt-2 block text-[12px] font-medium capitalize text-[#173b57]">
+                    {value}
+                  </span>
+                  <span className="text-[10px] text-[#667987]">
+                    {description}
+                  </span>
+                </button>
+              ))}
           </div>
         </fieldset>
 

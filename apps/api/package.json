@@ -42,6 +42,7 @@
     "cloudinary": "^2.7.0",
     "cookie-parser": "^1.4.7",
     "helmet": "^8.1.0",
+    "libphonenumber-js": "^1.13.11",
     "livekit-server-sdk": "^2.18.0",
     "nestjs-pino": "^4.4.1",
     "passport": "^0.7.0",

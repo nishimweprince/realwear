@@ -19,6 +19,7 @@ export class ContactsService {
       .where('contact.organizationId = :organizationId', { organizationId })
       .andWhere('contact.deletedAt IS NULL');
     if (query.search) {
+      const digits = query.search.replace(/\D/g, '');
       builder.andWhere(
         new Brackets((search) => {
           search
@@ -28,12 +29,17 @@ export class ContactsService {
             .orWhere('contact.email ILIKE :search', {
               search: '%' + query.search + '%',
             })
-            .orWhere('contact.phone ILIKE :search', {
-              search: '%' + query.search + '%',
-            })
             .orWhere('contact.externalRef ILIKE :search', {
               search: '%' + query.search + '%',
             });
+          // Numbers are stored in E.164, so a number typed with spaces or
+          // brackets is matched against the stored digits alone.
+          if (digits) {
+            search.orWhere(
+              "regexp_replace(contact.phone, '[^0-9]', '', 'g') LIKE :digits",
+              { digits: '%' + digits + '%' },
+            );
+          }
         }),
       );
     }

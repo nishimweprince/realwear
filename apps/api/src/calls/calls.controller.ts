@@ -141,7 +141,7 @@ export class CallsController {
   }
 
   @Get(':id/assets')
-  @RequirePermissions('call.view')
+  @RequirePermissions('call.view', 'asset.view')
   assets(@Param('id', ParseUUIDPipe) id: string) {
     return this.calls.listAssets(this.tenant.organizationId, id);
   }

@@ -14,6 +14,7 @@ import { PageHeader } from "../../components/layout/page-header";
 import { ErrorState, LoadingState } from "../../components/state/state-panel";
 import { Button } from "../../components/ui/button";
 import { cn, formatDate } from "../../lib/utils";
+import { useSessionStore } from "../../stores/session-store";
 
 export function DashboardPage() {
   const readiness = useQuery({
@@ -21,8 +22,12 @@ export function DashboardPage() {
     queryFn: async () =>
       (await api.get<Readiness>("/organizations/current/readiness")).data,
   });
+  const canReadAudit = useSessionStore((state) =>
+    (state.user?.permissions ?? []).includes("audit.read"),
+  );
   const audit = useQuery({
     queryKey: ["audit", "dashboard"],
+    enabled: canReadAudit,
     queryFn: async () =>
       (
         await api.get<PageResponse<AuditLog>>("/audit", {
@@ -86,7 +91,12 @@ export function DashboardPage() {
         </div>
       </section>
 
-      <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(340px,.62fr)]">
+      <div
+        className={cn(
+          "grid items-start gap-6",
+          canReadAudit && "xl:grid-cols-[minmax(0,1fr)_minmax(340px,.62fr)]",
+        )}
+      >
         <section className="panel">
           <div className="panel-label">Next action</div>
           <div className="p-5 sm:p-6">
@@ -142,44 +152,46 @@ export function DashboardPage() {
           </div>
         </section>
 
-        <section className="panel overflow-hidden">
-          <div className="panel-label">Audit feed</div>
-          <div className="p-5">
-            <div className="flex items-center justify-between gap-3">
-              <h2 className="text-xl font-medium">Recent operations</h2>
-              <Link
-                to="/audit"
-                className="text-[13px] font-normal text-[#3f7ca6] hover:underline"
-              >
-                View all
-              </Link>
+        {canReadAudit && (
+          <section className="panel overflow-hidden">
+            <div className="panel-label">Audit feed</div>
+            <div className="p-5">
+              <div className="flex items-center justify-between gap-3">
+                <h2 className="text-xl font-medium">Recent operations</h2>
+                <Link
+                  to="/audit"
+                  className="text-[13px] font-normal text-[#3f7ca6] hover:underline"
+                >
+                  View all
+                </Link>
+              </div>
+              {audit.isPending ? (
+                <LoadingState label="Loading recent operations" />
+              ) : audit.isError ? (
+                <ErrorState onRetry={() => void audit.refetch()} />
+              ) : (
+                <ol className="mt-4 divide-y divide-[#e1e8ed]">
+                  {audit.data.data.map((entry) => (
+                    <li
+                      key={entry.id}
+                      className="grid grid-cols-[8px_1fr] gap-3 py-3"
+                    >
+                      <span className="mt-2 size-2 rounded-full bg-[#4f8795]" />
+                      <div className="min-w-0">
+                        <p className="truncate text-[13px] font-normal">
+                          {entry.action.replaceAll(".", " ")}
+                        </p>
+                        <p className="mt-1 truncate text-[11px] text-[#667987]">
+                          {entry.targetType} · {formatDate(entry.createdAt)}
+                        </p>
+                      </div>
+                    </li>
+                  ))}
+                </ol>
+              )}
             </div>
-            {audit.isPending ? (
-              <LoadingState label="Loading recent operations" />
-            ) : audit.isError ? (
-              <ErrorState onRetry={() => void audit.refetch()} />
-            ) : (
-              <ol className="mt-4 divide-y divide-[#e1e8ed]">
-                {audit.data.data.map((entry) => (
-                  <li
-                    key={entry.id}
-                    className="grid grid-cols-[8px_1fr] gap-3 py-3"
-                  >
-                    <span className="mt-2 size-2 rounded-full bg-[#4f8795]" />
-                    <div className="min-w-0">
-                      <p className="truncate text-[13px] font-normal">
-                        {entry.action.replaceAll(".", " ")}
-                      </p>
-                      <p className="mt-1 truncate text-[11px] text-[#667987]">
-                        {entry.targetType} · {formatDate(entry.createdAt)}
-                      </p>
-                    </div>
-                  </li>
-                ))}
-              </ol>
-            )}
-          </div>
-        </section>
+          </section>
+        )}
       </div>
     </div>
   );

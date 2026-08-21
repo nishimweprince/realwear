@@ -18,6 +18,6 @@ export default new DataSource({
   url: databaseUrl,
   entities: ENTITIES,
   migrations: [__dirname + '/migrations/*{.ts,.js}'],
-  synchronize: false,
+  synchronize: true,
   logging: process.env.NODE_ENV === 'development' ? ['error', 'warn'] : false,
 });

@@ -97,10 +97,15 @@ export class CallsService {
     if (!organization) throw new NotFoundException('Organization not found');
     const recordingMode =
       input.recordingMode ?? organization.settings.defaultRecordingMode;
-    if (recordingMode !== RecordingMode.Off && !input.consentAcknowledged) {
-      throw new BadRequestException(
-        'Consent acknowledgement is required when capture is enabled',
-      );
+    if (recordingMode !== RecordingMode.Off) {
+      if (!user.permissions.includes('call.record')) {
+        throw new ForbiddenException('Missing permission: call.record');
+      }
+      if (!input.consentAcknowledged) {
+        throw new BadRequestException(
+          'Consent acknowledgement is required when capture is enabled',
+        );
+      }
     }
 
     const eligibleUsers = await this.dataSource.getRepository(User).find({
