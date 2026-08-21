@@ -9,6 +9,7 @@
     "emitDecoratorMetadata": true,
     "experimentalDecorators": true,
     "allowSyntheticDefaultImports": true,
+    "jsx": "react-jsx",
     "target": "ES2022",
     "sourceMap": true,
     "outDir": "./dist",

@@ -252,7 +252,11 @@ export function MultiSelectField<T extends FieldValues>({
 }: FieldProps<T> & {
   options: Array<{ value: string; label: string; description?: string }>;
 }) {
-  const { control } = useFormContext<T>();
+  const {
+    control,
+    formState: { errors },
+  } = useFormContext<T>();
+  const error = errors[name]?.message;
   return (
     <Controller
       name={name}
@@ -296,6 +300,9 @@ export function MultiSelectField<T extends FieldValues>({
                 </label>
               ))}
             </div>
+            {error && (
+              <p className={cn(helpClass, "text-[#974444]")}>{String(error)}</p>
+            )}
           </fieldset>
         );
       }}

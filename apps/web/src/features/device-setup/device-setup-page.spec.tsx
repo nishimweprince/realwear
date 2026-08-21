@@ -5,10 +5,23 @@ import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DeviceSetupPage } from "./device-setup-page";
 
-const { post } = vi.hoisted(() => ({ post: vi.fn() }));
+const { post, connect, disconnect } = vi.hoisted(() => ({
+  post: vi.fn(),
+  connect: vi.fn(),
+  disconnect: vi.fn(),
+}));
 vi.mock("../../api/client", () => ({
   publicApi: { post },
   apiErrorMessage: () => "This setup link is invalid",
+}));
+vi.mock("../device-gateway/device-gateway-context", () => ({
+  useDeviceGateway: () => ({
+    status: "idle",
+    ring: null,
+    respondToRing: vi.fn(),
+    connect,
+    disconnect,
+  }),
 }));
 
 const invitation = {
@@ -42,6 +55,8 @@ function renderPage(token = "selector.secret") {
 beforeEach(() => {
   window.localStorage.clear();
   post.mockReset();
+  connect.mockReset();
+  disconnect.mockReset();
 });
 
 afterEach(() => {
@@ -112,6 +127,7 @@ describe("DeviceSetupPage", () => {
       credential: "secret-credential",
       internalId: "NORTHS-0042",
     });
+    expect(connect).toHaveBeenCalledOnce();
   });
 
   it("explains itself when opened without a token", async () => {

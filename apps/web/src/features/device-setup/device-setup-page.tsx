@@ -15,12 +15,15 @@ import { FormError, TextField } from "../../components/form/fields";
 import { ErrorState, LoadingState } from "../../components/state/state-panel";
 import { Button } from "../../components/ui/button";
 import { formatRemaining, useCountdown } from "../../lib/use-countdown";
+import { useDeviceSessionStore } from "../../stores/device-session-store";
+import { useDeviceGateway } from "../device-gateway/device-gateway-context";
 import {
-  clearDeviceCredential,
   readDeviceCredential,
   writeDeviceCredential,
   type StoredDeviceCredential,
 } from "./device-credential-store";
+import { DeviceCallRoom } from "./device-call-room";
+import { DeviceRingBanner } from "./device-ring-banner";
 import { collectHardwareProfile, describeHardware } from "./hardware-profile";
 
 const schema = z.object({
@@ -37,6 +40,8 @@ const schema = z.object({
 type SetupForm = z.infer<typeof schema>;
 
 export function DeviceSetupPage() {
+  const gateway = useDeviceGateway();
+  const activeCallId = useDeviceSessionStore((state) => state.activeCallId);
   const [params] = useSearchParams();
   const token = params.get("t") ?? "";
   const [profile, setProfile] = useState<CollectedHardwareProfile | null>(null);
@@ -67,12 +72,6 @@ export function DeviceSetupPage() {
         "/device-enrollment/invitations/claim",
         { token, ...values, hardwareProfile: profile ?? undefined },
       );
-      // Exchanging the credential immediately proves the round trip works
-      // before the operator walks away from the device.
-      await publicApi.post("/device-auth/token", {
-        deviceId: response.data.device.id,
-        credential: response.data.credential,
-      });
       return response.data;
     },
     onSuccess: (data) => {
@@ -84,16 +83,17 @@ export function DeviceSetupPage() {
       };
       writeDeviceCredential(record);
       setEnrolled(record);
+      gateway.connect();
     },
   });
 
   if (enrolled) {
     return (
-      <SetupShell>
+      <SetupShell wide={Boolean(activeCallId)}>
         <EnrolledPanel
           record={enrolled}
           onForget={() => {
-            clearDeviceCredential();
+            gateway.disconnect();
             setEnrolled(null);
           }}
         />
@@ -156,10 +156,16 @@ export function DeviceSetupPage() {
   );
 }
 
-function SetupShell({ children }: { children: ReactNode }) {
+function SetupShell({
+  children,
+  wide = false,
+}: {
+  children: ReactNode;
+  wide?: boolean;
+}) {
   return (
     <main className="grid min-h-screen place-items-center bg-[#f6f9fb] px-4 py-10">
-      <section className="w-full max-w-[460px]">
+      <section className={wide ? "w-full max-w-6xl" : "w-full max-w-[460px]"}>
         <div className="mb-5 flex items-center gap-2.5">
           <div className="grid size-8 place-items-center rounded-md border border-[#9eb8c8] bg-white text-base font-medium text-[#173b57]">
             VC
@@ -309,6 +315,13 @@ function EnrolledPanel({
   record: StoredDeviceCredential;
   onForget: () => void;
 }) {
+  const activeCallId = useDeviceSessionStore((state) => state.activeCallId);
+  const activeCallMode = useDeviceSessionStore((state) => state.activeCallMode);
+
+  if (activeCallId && activeCallMode) {
+    return <DeviceCallRoom callId={activeCallId} mode={activeCallMode} />;
+  }
+
   return (
     <div className="p-6 text-center sm:p-7">
       <CheckCircle2 className="mx-auto text-[#3f7ca6]" aria-hidden />
@@ -325,6 +338,7 @@ function EnrolledPanel({
           {record.internalId ?? "Not assigned"}
         </p>
       </div>
+      <DeviceRingBanner />
       <Button variant="quiet" className="mt-5" onClick={onForget}>
         Forget this device
       </Button>

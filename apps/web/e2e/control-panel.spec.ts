@@ -1,13 +1,27 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
+import { createHmac } from "node:crypto";
+import { Client } from "pg";
+
+async function signIn(
+  page: Page,
+  email = "admin@northstar.example",
+  password = "ChangeMe123!",
+  workspace = "northstar",
+) {
+  await page.goto("/login");
+  await page.getByLabel("Workspace").fill(workspace);
+  await page.getByLabel("Email address").fill(email);
+  await page.getByLabel("Password", { exact: true }).fill(password);
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page).toHaveURL(/\/$/);
+}
 
 test("administrator can complete contact CRUD", async ({ page }) => {
   const suffix = Date.now().toString().slice(-7);
   const originalName = `Browser Contact ${suffix}`;
   const updatedName = `Updated Contact ${suffix}`;
 
-  await page.goto("/login");
-  await page.getByRole("button", { name: "Sign in" }).click();
-  await expect(page).toHaveURL(/\/$/);
+  await signIn(page);
 
   await page.getByRole("link", { name: "Contacts", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Contacts" })).toBeVisible();
@@ -31,8 +45,7 @@ test("mobile navigation closes after selecting a destination", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto("/login");
-  await page.getByRole("button", { name: "Sign in" }).click();
+  await signIn(page);
   await page.getByRole("button", { name: "Open navigation" }).click();
   await page.getByRole("link", { name: "People" }).click();
 
@@ -51,16 +64,8 @@ test("two portal users complete a consultation through the fake provider boundar
   const operator = await operatorContext.newPage();
 
   try {
-    await admin.goto("/login");
-    await admin.getByRole("button", { name: "Sign in" }).click();
-    await expect(admin).toHaveURL(/\/$/);
-
-    await operator.goto("/login");
-    await operator
-      .getByLabel("Email address")
-      .fill("operator@northstar.example");
-    await operator.getByRole("button", { name: "Sign in" }).click();
-    await expect(operator).toHaveURL(/\/$/);
+    await signIn(admin);
+    await signIn(operator, "operator@northstar.example");
 
     await admin.getByRole("link", { name: "Consultations" }).click();
     await admin.getByRole("button", { name: "Start consultation" }).click();
@@ -126,6 +131,148 @@ test("two portal users complete a consultation through the fake provider boundar
   }
 });
 
+test("a browser-enrolled device comes online, answers a ring, and leaves locally", async ({
+  browser,
+  page: admin,
+  request,
+}) => {
+  test.setTimeout(90_000);
+  const apiOrigin = "http://127.0.0.1:3001/api/v1";
+  const login = await request.post(`${apiOrigin}/auth/login`, {
+    data: {
+      organizationSlug: "northstar",
+      email: "admin@northstar.example",
+      password: "ChangeMe123!",
+    },
+  });
+  expect(login.ok()).toBeTruthy();
+  const adminSession = (await login.json()) as { accessToken: string };
+  const adminHeaders = {
+    Authorization: `Bearer ${adminSession.accessToken}`,
+  };
+  const suffix = Date.now().toString().slice(-7);
+  const label = `Browser gateway ${suffix}`;
+  const contactResponse = await request.post(`${apiOrigin}/contacts`, {
+    headers: adminHeaders,
+    data: { displayName: `Browser wearer ${suffix}` },
+  });
+  expect(contactResponse.ok()).toBeTruthy();
+  const contact = (await contactResponse.json()) as { id: string };
+  const deviceResponse = await request.post(`${apiOrigin}/devices`, {
+    headers: adminHeaders,
+    data: {
+      contactId: contact.id,
+      label,
+      type: "web",
+      identifier: `WEB-PW-${suffix}`,
+    },
+  });
+  expect(deviceResponse.ok()).toBeTruthy();
+  const createdDevice = (await deviceResponse.json()) as { id: string };
+  const enrollmentResponse = await request.post(
+    `${apiOrigin}/devices/${createdDevice.id}/provisioning-codes`,
+    { headers: adminHeaders, data: {} },
+  );
+  expect(enrollmentResponse.ok()).toBeTruthy();
+  const enrollment = (await enrollmentResponse.json()) as {
+    setupUrl: string;
+  };
+
+  const deviceContext = await browser.newContext({
+    baseURL: "http://127.0.0.1:5174",
+    permissions: ["camera", "microphone"],
+  });
+  const device = await deviceContext.newPage();
+
+  try {
+    await device.goto(enrollment.setupUrl);
+    await expect(
+      device.getByRole("heading", { name: "Set up this device" }),
+    ).toBeVisible();
+    await device.getByRole("button", { name: "Enroll this device" }).click();
+    await expect(
+      device.getByRole("heading", { name: "This device is enrolled" }),
+    ).toBeVisible();
+
+    await expect
+      .poll(
+        async () => {
+          const response = await request.get(
+            `${apiOrigin}/devices/${createdDevice.id}`,
+            { headers: adminHeaders },
+          );
+          if (!response.ok()) return null;
+          const enrolledDevice = (await response.json()) as {
+            status: string;
+            lastSeenAt: string | null;
+          };
+          return {
+            status: enrolledDevice.status,
+            hasLastSeenAt: Boolean(enrolledDevice.lastSeenAt),
+          };
+        },
+        { timeout: 12_000 },
+      )
+      .toEqual({ status: "online", hasLastSeenAt: true });
+
+    await signIn(admin);
+    await admin.getByRole("link", { name: "Consultations" }).click();
+    await admin.getByRole("button", { name: "Start consultation" }).click();
+    const composer = admin.getByRole("dialog", {
+      name: "Start a consultation",
+    });
+    await composer.getByRole("button", { name: "Devices" }).click();
+    await composer.getByRole("button", { name: new RegExp(label) }).click();
+    await composer.getByRole("checkbox").check();
+    await composer
+      .getByRole("button", { name: "Open consultation room" })
+      .click();
+    await expect(admin).toHaveURL(/\/calls\/(.+)\/live/);
+
+    const incoming = device.getByRole("complementary", {
+      name: "Incoming consultation call",
+    });
+    await expect(incoming).toBeVisible({ timeout: 12_000 });
+    await expect(incoming.getByRole("timer")).toHaveText(/^\d{2}:\d{2}$/);
+    await incoming.getByRole("button", { name: "Accept & prepare" }).click();
+    await expect(
+      device.getByRole("heading", { name: "Prepare to join" }),
+    ).toBeVisible();
+    await device.getByRole("button", { name: "Check devices" }).click();
+    await expect(
+      device.getByText("Devices ready", { exact: true }),
+    ).toBeVisible();
+    await device.getByRole("button", { name: "Join consultation" }).click();
+    await expect(device.getByText("Fake media provider connected")).toBeVisible(
+      { timeout: 12_000 },
+    );
+
+    await admin.getByRole("button", { name: "Check devices" }).click();
+    await admin.getByRole("button", { name: "Join consultation" }).click();
+    await expect(admin.getByText("Fake media provider connected")).toBeVisible({
+      timeout: 12_000,
+    });
+
+    await device.getByRole("button", { name: "Leave call" }).click();
+    await expect(
+      device.getByRole("heading", { name: "This device is enrolled" }),
+    ).toBeVisible();
+    await expect(
+      admin.getByText("Fake media provider connected"),
+    ).toBeVisible();
+    await expect(
+      admin.getByRole("heading", { name: "Consultation ended" }),
+    ).not.toBeVisible();
+
+    await admin.getByRole("button", { name: "End for everyone" }).click();
+    await expect(
+      admin.getByRole("heading", { name: "Consultation ended" }),
+    ).toBeVisible();
+  } finally {
+    await deviceContext.close();
+  }
+});
+
 test("operator pairs, calls, and controls a headset with wearer custody", async ({
   page,
   request,
@@ -166,8 +313,7 @@ test("operator pairs, calls, and controls a headset with wearer custody", async 
     identifier: string;
   };
 
-  await page.goto("/login");
-  await page.getByRole("button", { name: "Sign in" }).click();
+  await signIn(page);
   await page.getByRole("link", { name: "Devices", exact: true }).click();
   await page
     .getByRole("button", { name: `Pair ${unprovisioned.label}` })
@@ -250,13 +396,21 @@ test("operator pairs, calls, and controls a headset with wearer custody", async 
   await expect(page.getByText(/wearer granted .* custody/i)).toBeVisible({
     timeout: 8_000,
   });
+  const issuedActionResponse = page.waitForResponse(
+    (response) =>
+      response.request().method() === "POST" &&
+      response.url().endsWith(`/control-grants/${grantId}/actions`),
+  );
   await page.getByRole("button", { name: "Zoom in" }).click();
+  const issuedAction = await issuedActionResponse;
+  expect(issuedAction.ok()).toBeTruthy();
+  const issuedFrame = (await issuedAction.json()) as { seq: number };
   const confirm = await request.post(
     `${apiOrigin}/device/control-grants/${grantId}/actions/confirm`,
     {
       headers: deviceHeaders,
       data: {
-        seq: 1,
+        seq: issuedFrame.seq,
         action: "zoom",
         args: { level: 1.5 },
         result: { level: 1.5 },
@@ -275,3 +429,201 @@ test("operator pairs, calls, and controls a headset with wearer custody", async 
     timeout: 8_000,
   });
 });
+
+test("invitation, recovery, and password change each require a fresh login", async ({
+  page,
+  request,
+}) => {
+  test.setTimeout(90_000);
+  const apiOrigin = "http://127.0.0.1:3001/api/v1";
+  const suffix = Date.now().toString().slice(-8);
+  const email = `auth-browser-${suffix}@northstar.example`;
+  const invitationPassword = "BrowserInvitation123!";
+  const resetPassword = "BrowserRecovery456!";
+  const changedPassword = "BrowserChanged789!";
+  const adminLogin = await request.post(`${apiOrigin}/auth/login`, {
+    data: {
+      organizationSlug: "northstar",
+      email: "admin@northstar.example",
+      password: "ChangeMe123!",
+    },
+  });
+  const admin = (await adminLogin.json()) as { accessToken: string };
+  const headers = { Authorization: `Bearer ${admin.accessToken}` };
+  const roles = await request.get(`${apiOrigin}/roles`, { headers });
+  const viewer = ((await roles.json()) as { id: string; name: string }[]).find(
+    (role) => role.name === "Viewer",
+  )!;
+  const invitation = await request.post(`${apiOrigin}/users`, {
+    headers,
+    data: {
+      firstName: "Browser",
+      lastName: "Invitee",
+      email,
+      roleIds: [viewer.id],
+    },
+  });
+  expect(invitation.ok()).toBeTruthy();
+  const invitedUser = (await invitation.json()) as { id: string };
+  const invitationToken = `playwright-invitation-${suffix}-opaque-value`;
+  expect(
+    await replaceActionDigest(
+      "user_invitations",
+      invitedUser.id,
+      invitationToken,
+    ),
+  ).toBe(1);
+
+  await page.goto(`/accept-invitation#token=${invitationToken}`);
+  await expect(page).toHaveURL(/\/accept-invitation$/);
+  await expect(page.getByText(email)).toBeVisible();
+  await page
+    .getByLabel("Create password", { exact: true })
+    .fill(invitationPassword);
+  await page
+    .getByLabel("Confirm password", { exact: true })
+    .fill(invitationPassword);
+  await page.getByRole("button", { name: "Activate account" }).click();
+  await page.getByRole("link", { name: "Continue to sign in" }).click();
+  await expect(page.getByLabel("Workspace")).toHaveValue("northstar");
+  await page.getByLabel("Email address").fill(email);
+  await page.getByLabel("Password", { exact: true }).fill(invitationPassword);
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page).toHaveURL(/\/$/);
+
+  await page.goto(
+    `/forgot-password?workspace=northstar&email=${encodeURIComponent(email)}`,
+  );
+  await page.getByRole("button", { name: "Send reset instructions" }).click();
+  await expect(
+    page.getByRole("heading", { name: "Check your email" }),
+  ).toBeVisible();
+  const resetToken = `playwright-recovery-${suffix}-opaque-value`;
+  expect(
+    await replaceActionDigest(
+      "password_reset_tokens",
+      invitedUser.id,
+      resetToken,
+    ),
+  ).toBe(1);
+  const resetInspection = await request.post(
+    `${apiOrigin}/auth/password/reset/inspect`,
+    { data: { token: resetToken } },
+  );
+  expect(resetInspection.ok()).toBeTruthy();
+  expect(await resetInspection.json()).toEqual(
+    expect.objectContaining({ state: "valid" }),
+  );
+  await page.goto(`/reset-password#token=${resetToken}`);
+  await expect(page).toHaveURL(/\/reset-password$/);
+  await page.getByLabel("New password", { exact: true }).fill(resetPassword);
+  await page
+    .getByLabel("Confirm new password", { exact: true })
+    .fill(resetPassword);
+  await page.getByRole("button", { name: "Reset password" }).click();
+  await page.getByRole("link", { name: "Return to sign in" }).click();
+  await expect(page.getByLabel("Workspace")).toHaveValue("northstar");
+  await page.getByLabel("Email address").fill(email);
+  await page.getByLabel("Password", { exact: true }).fill(resetPassword);
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page).toHaveURL(/\/$/);
+
+  await page.getByRole("link", { name: "Security" }).click();
+  await page
+    .getByLabel("Current password", { exact: true })
+    .fill(resetPassword);
+  await page.getByLabel("New password", { exact: true }).fill(changedPassword);
+  await page
+    .getByLabel("Confirm new password", { exact: true })
+    .fill(changedPassword);
+  await page.getByRole("button", { name: "Change password" }).click();
+  await expect(page).toHaveURL(/\/login$/);
+  await page.getByLabel("Workspace").fill("northstar");
+  await page.getByLabel("Email address").fill(email);
+  await page.getByLabel("Password", { exact: true }).fill(changedPassword);
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page).toHaveURL(/\/security$/);
+  await expect(page.getByRole("heading", { name: "Security" })).toBeVisible();
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.screenshot({
+    path: "../../screenshots/auth-security-desktop.png",
+    fullPage: true,
+  });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.screenshot({
+    path: "../../screenshots/auth-security-mobile.png",
+    fullPage: true,
+  });
+});
+
+test("auth management pages stay readable at desktop and mobile widths", async ({
+  page,
+}) => {
+  test.setTimeout(60_000);
+  const publicPages = [
+    {
+      path: "/forgot-password?workspace=northstar",
+      heading: "Reset your password",
+      name: "forgot-password",
+    },
+    {
+      path: "/accept-invitation#token=visual-invalid-invitation-token-value",
+      heading: "This invitation cannot be used",
+      name: "accept-invitation",
+    },
+    {
+      path: "/reset-password#token=visual-invalid-recovery-token-value",
+      heading: "This reset link cannot be used",
+      name: "reset-password",
+    },
+  ];
+  for (const viewport of [
+    { width: 1280, height: 800, label: "desktop" },
+    { width: 390, height: 844, label: "mobile" },
+  ]) {
+    await page.setViewportSize(viewport);
+    for (const authPage of publicPages) {
+      await page.goto(authPage.path);
+      await expect(
+        page.getByText(authPage.heading, { exact: true }),
+      ).toBeVisible();
+      expect(
+        await page.evaluate(
+          () => document.documentElement.scrollWidth <= window.innerWidth,
+        ),
+      ).toBe(true);
+      await page.screenshot({
+        path: `../../screenshots/auth-${authPage.name}-${viewport.label}.png`,
+        fullPage: true,
+      });
+    }
+  }
+});
+
+async function replaceActionDigest(
+  table: "user_invitations" | "password_reset_tokens",
+  userId: string,
+  token: string,
+) {
+  const digest = createHmac(
+    "sha256",
+    "local-auth-token-secret-at-least-32-characters",
+  )
+    .update(token)
+    .digest("hex");
+  const database = new Client({
+    connectionString:
+      process.env.DATABASE_URL ??
+      "postgresql://consultation:consultation@127.0.0.1:5432/consultation",
+  });
+  await database.connect();
+  try {
+    const result = await database.query(
+      `UPDATE "${table}" SET "tokenDigest" = $1, "expiresAt" = NOW() + INTERVAL '30 minutes' WHERE "userId" = $2 AND "revokedAt" IS NULL AND ${table === "user_invitations" ? '"acceptedAt"' : '"consumedAt"'} IS NULL`,
+      [digest, userId],
+    );
+    return result.rowCount ?? 0;
+  } finally {
+    await database.end();
+  }
+}

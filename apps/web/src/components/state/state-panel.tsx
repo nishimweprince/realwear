@@ -78,3 +78,23 @@ export function PermissionDeniedState() {
     </div>
   );
 }
+
+export function StatePanel({
+  title,
+  description,
+  action,
+}: {
+  title: string;
+  description: string;
+  action?: ReactNode;
+}) {
+  return (
+    <div className="rounded-md border border-[#d7e1e8] bg-[#f9fbfc] p-5 text-center">
+      <h2 className="text-base font-medium text-[#173b57]">{title}</h2>
+      <p className="mx-auto mt-2 max-w-md text-[13px] text-[#667987]">
+        {description}
+      </p>
+      {action && <div className="mt-5">{action}</div>}
+    </div>
+  );
+}

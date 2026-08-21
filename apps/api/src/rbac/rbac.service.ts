@@ -4,8 +4,8 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { In, Repository } from 'typeorm';
-import { Permission, Role, User } from '../database/entities';
+import { DataSource, In, Repository } from 'typeorm';
+import { Permission, Role, User, UserStatus } from '../database/entities';
 import {
   CreateRoleDto,
   SetPermissionsDto,
@@ -20,6 +20,7 @@ export class RbacService {
     private readonly permissions: Repository<Permission>,
     @InjectRepository(Role) private readonly roles: Repository<Role>,
     @InjectRepository(User) private readonly users: Repository<User>,
+    private readonly dataSource: DataSource,
   ) {}
 
   listPermissions() {
@@ -99,25 +100,48 @@ export class RbacService {
     userId: string,
     input: SetUserRolesDto,
   ) {
-    const user = await this.users.findOne({
-      where: { id: userId, organizationId },
-      relations: { roles: true },
-    });
-    if (!user) throw new NotFoundException('User not found');
-    const roles = input.roleIds.length
-      ? await this.roles.findBy({
-          id: In(input.roleIds),
-          organizationId,
-        })
-      : [];
-    if (roles.length !== input.roleIds.length) {
-      throw new NotFoundException('One or more roles were not found');
-    }
-    user.roles = roles;
-    await this.users.save(user);
-    return this.users.findOne({
-      where: { id: user.id, organizationId },
-      relations: { roles: true },
+    return this.dataSource.transaction(async (manager) => {
+      const user = await manager.getRepository(User).findOne({
+        where: { id: userId, organizationId },
+        relations: { roles: true },
+      });
+      if (!user) throw new NotFoundException('User not found');
+      const roles = input.roleIds.length
+        ? await manager.getRepository(Role).findBy({
+            id: In(input.roleIds),
+            organizationId,
+          })
+        : [];
+      if (roles.length !== input.roleIds.length) {
+        throw new NotFoundException('One or more roles were not found');
+      }
+      const removesAdmin =
+        user.status === UserStatus.Active &&
+        user.roles.some((role) => role.name === 'OrgAdmin') &&
+        !roles.some((role) => role.name === 'OrgAdmin');
+      if (removesAdmin) {
+        const otherAdmins = await manager
+          .getRepository(User)
+          .createQueryBuilder('user')
+          .innerJoin('user.roles', 'role')
+          .where('user.organizationId = :organizationId', { organizationId })
+          .andWhere('user.id != :userId', { userId })
+          .andWhere('user.status = :status', { status: UserStatus.Active })
+          .andWhere('user.deletedAt IS NULL')
+          .andWhere('role.name = :roleName', { roleName: 'OrgAdmin' })
+          .getCount();
+        if (otherAdmins === 0) {
+          throw new ConflictException(
+            'The last active organization administrator cannot lose that role',
+          );
+        }
+      }
+      user.roles = roles;
+      await manager.getRepository(User).save(user);
+      return manager.getRepository(User).findOne({
+        where: { id: user.id, organizationId },
+        relations: { roles: true },
+      });
     });
   }
 }

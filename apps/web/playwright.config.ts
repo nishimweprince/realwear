@@ -1,5 +1,9 @@
 import { defineConfig, devices } from "@playwright/test";
 
+process.env.DATABASE_URL ??=
+  process.env.PLAYWRIGHT_DATABASE_URL ??
+  "postgresql://consultation:consultation@127.0.0.1:5432/consultation";
+
 export default defineConfig({
   testDir: "./e2e",
   fullyParallel: false,
@@ -28,7 +32,7 @@ export default defineConfig({
   webServer: [
     {
       command:
-        "export DATABASE_URL=postgresql://consultation:consultation@127.0.0.1:5432/consultation JWT_ACCESS_SECRET=local-access-secret-at-least-32-characters JWT_REFRESH_SECRET=local-refresh-secret-at-least-32-characters DEVICE_JWT_SECRET=local-device-secret-at-least-32-characters NODE_ENV=test MEDIA_PROVIDER=fake ASSET_PROVIDER=fake PORT=3001 WEB_ORIGIN=http://127.0.0.1:5174; npm run schema:sync && npm run seed && npm run start:dev",
+        "export JWT_ACCESS_SECRET=local-access-secret-at-least-32-characters JWT_REFRESH_SECRET=local-refresh-secret-at-least-32-characters DEVICE_JWT_SECRET=local-device-secret-at-least-32-characters AUTH_TOKEN_SECRET=local-auth-token-secret-at-least-32-characters EMAIL_PROVIDER=fake EMAIL_FROM='FIELDLINE <no-reply@fieldline.test>' APP_PUBLIC_URL=http://127.0.0.1:5174 NODE_ENV=test MEDIA_PROVIDER=fake ASSET_PROVIDER=fake PORT=3001 WEB_ORIGIN=http://127.0.0.1:5174; npm run schema:sync && npm run seed && npm run start:dev",
       cwd: "../api",
       url: "http://127.0.0.1:3001/api/v1/health/ready",
       reuseExistingServer: !process.env.CI,

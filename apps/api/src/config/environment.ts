@@ -1,5 +1,6 @@
 import { plainToInstance, Type } from 'class-transformer';
 import {
+  IsEmail,
   IsIn,
   IsInt,
   IsOptional,
@@ -38,6 +39,36 @@ export class EnvironmentVariables {
 
   @IsString()
   JWT_REFRESH_TTL = '7d';
+
+  @IsString()
+  AUTH_TOKEN_SECRET!: string;
+
+  @IsIn(['fake', 'resend'])
+  EMAIL_PROVIDER: 'fake' | 'resend' = 'fake';
+
+  @IsOptional()
+  @IsString()
+  RESEND_API_KEY?: string;
+
+  @IsString()
+  EMAIL_FROM = 'FIELDLINE <no-reply@localhost>';
+
+  @IsOptional()
+  @IsEmail()
+  EMAIL_REPLY_TO?: string;
+
+  @IsUrl({ require_tld: false })
+  APP_PUBLIC_URL = 'http://localhost:5173';
+
+  @IsInt()
+  @Min(300)
+  @Type(() => Number)
+  USER_INVITATION_TTL_SECONDS = 259_200;
+
+  @IsInt()
+  @Min(300)
+  @Type(() => Number)
+  PASSWORD_RESET_TTL_SECONDS = 1_800;
 
   @IsOptional()
   @IsString()
@@ -169,6 +200,30 @@ export function validateEnvironment(config: Record<string, unknown>) {
   ];
   if (secrets.some((secret) => secret.length < 32)) {
     throw new Error('JWT secrets must each contain at least 32 characters');
+  }
+  if (validated.AUTH_TOKEN_SECRET.length < 32) {
+    throw new Error('AUTH_TOKEN_SECRET must contain at least 32 characters');
+  }
+  if (validated.NODE_ENV === 'production') {
+    if (validated.EMAIL_PROVIDER !== 'resend') {
+      throw new Error('Resend email delivery is required in production');
+    }
+    if (!validated.RESEND_API_KEY) {
+      throw new Error('RESEND_API_KEY is required in production');
+    }
+    if (
+      typeof config.EMAIL_FROM !== 'string' ||
+      !validated.EMAIL_FROM.trim() ||
+      !validated.EMAIL_FROM.includes('@')
+    ) {
+      throw new Error('EMAIL_FROM is required in production');
+    }
+    if (
+      typeof config.APP_PUBLIC_URL !== 'string' ||
+      !validated.APP_PUBLIC_URL.trim()
+    ) {
+      throw new Error('APP_PUBLIC_URL is required in production');
+    }
   }
   if (
     validated.DEVICE_OFFLINE_AFTER_SECONDS <=

@@ -31,6 +31,7 @@ export function LiveKitCallStage({
   devices,
   onEnd,
   ending,
+  endLabel = "End for everyone",
   children,
 }: {
   call: Call;
@@ -38,6 +39,7 @@ export function LiveKitCallStage({
   devices: DeviceSelection;
   onEnd: () => void;
   ending: boolean;
+  endLabel?: string;
   children?: React.ReactNode;
 }) {
   return (
@@ -56,7 +58,12 @@ export function LiveKitCallStage({
       options={{ adaptiveStream: true, dynacast: true }}
       className="contents"
     >
-      <LiveRoomContents call={call} onEnd={onEnd} ending={ending}>
+      <LiveRoomContents
+        call={call}
+        onEnd={onEnd}
+        ending={ending}
+        endLabel={endLabel}
+      >
         {children}
       </LiveRoomContents>
       <RoomAudioRenderer />
@@ -68,11 +75,13 @@ function LiveRoomContents({
   call,
   onEnd,
   ending,
+  endLabel,
   children,
 }: {
   call: Call;
   onEnd: () => void;
   ending: boolean;
+  endLabel: string;
   children?: React.ReactNode;
 }) {
   const connectionState = useConnectionState();
@@ -186,7 +195,7 @@ function LiveRoomContents({
         {children}
         <span className="mx-1 hidden h-6 w-px bg-[#d7e1e8] sm:block" />
         <Button variant="danger" size="sm" disabled={ending} onClick={onEnd}>
-          <PhoneOff size={15} /> {ending ? "Ending…" : "End for everyone"}
+          <PhoneOff size={15} /> {ending ? "Ending…" : endLabel}
         </Button>
         {call.recordingMode === "full" ? (
           <span className="inline-flex items-center gap-1.5 rounded-full bg-[#fbf1f1] px-2.5 py-1 text-[10px] font-medium text-[#874343]">

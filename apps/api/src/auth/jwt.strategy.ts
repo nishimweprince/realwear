@@ -34,7 +34,11 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
       },
       relations: { organization: true, roles: true },
     });
-    if (!user || user.organization.status !== OrganizationStatus.Active) {
+    if (
+      !user ||
+      user.organization.status !== OrganizationStatus.Active ||
+      user.credentialVersion !== payload.credentialVersion
+    ) {
       throw new UnauthorizedException('Session is no longer active');
     }
 

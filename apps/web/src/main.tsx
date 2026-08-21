@@ -7,6 +7,7 @@ import { createRoot } from "react-dom/client";
 import { RouterProvider } from "react-router-dom";
 import { router } from "./app/router";
 import { AuthProvider } from "./features/auth/auth-provider";
+import { DeviceGatewayProvider } from "./features/device-gateway/device-gateway-provider";
 import "./index.css";
 
 const queryClient = new QueryClient({
@@ -23,17 +24,19 @@ createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <QueryClientProvider client={queryClient}>
       <AuthProvider>
-        <Suspense
-          fallback={
-            <div className="grid min-h-screen place-items-center bg-[#f6f9fb]">
-              <p className="equipment-label text-[#667987]">
-                Loading control plane
-              </p>
-            </div>
-          }
-        >
-          <RouterProvider router={router} />
-        </Suspense>
+        <DeviceGatewayProvider>
+          <Suspense
+            fallback={
+              <div className="grid min-h-screen place-items-center bg-[#f6f9fb]">
+                <p className="equipment-label text-[#667987]">
+                  Loading control plane
+                </p>
+              </div>
+            }
+          >
+            <RouterProvider router={router} />
+          </Suspense>
+        </DeviceGatewayProvider>
       </AuthProvider>
     </QueryClientProvider>
   </StrictMode>,

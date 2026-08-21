@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
 import { TypeOrmModule } from '@nestjs/typeorm';
+import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import { LoggerModule } from 'nestjs-pino';
 import { AssetsModule } from './assets/assets.module';
 import { AuditInterceptor } from './audit/audit.interceptor';
@@ -13,8 +14,10 @@ import { CommonModule } from './common/common.module';
 import { ContactGroupsModule } from './contact-groups/contact-groups.module';
 import { ContactsModule } from './contacts/contacts.module';
 import { validateEnvironment } from './config/environment';
+import { SENSITIVE_LOG_PATHS } from './config/log-redaction';
 import { ENTITIES } from './database/entities';
 import { DevicesModule } from './devices/devices.module';
+import { EmailModule } from './email/email.module';
 import { DeviceGatewayModule } from './device-gateway/device-gateway.module';
 import { DeviceAuthGuard } from './device-gateway/device-auth.guard';
 import { HealthModule } from './health/health.module';
@@ -35,27 +38,7 @@ import { UsersModule } from './users/users.module';
       pinoHttp: {
         level: process.env.NODE_ENV === 'production' ? 'info' : 'debug',
         redact: {
-          paths: [
-            'req.headers.authorization',
-            'req.headers.cookie',
-            'res.headers.set-cookie',
-            'password',
-            'temporaryPassword',
-            'adminPassword',
-            'code',
-            'token',
-            'setupUrl',
-            'credential',
-            'accessToken',
-            'req.body.code',
-            'req.body.token',
-            'req.body.credential',
-            'res.body.code',
-            'res.body.token',
-            'res.body.setupUrl',
-            'res.body.credential',
-            'res.body.accessToken',
-          ],
+          paths: [...SENSITIVE_LOG_PATHS],
           censor: '[redacted]',
         },
       },
@@ -71,8 +54,12 @@ import { UsersModule } from './users/users.module';
           config.get<string>('NODE_ENV') === 'development' ? ['error'] : false,
       }),
     }),
+    // Broad traffic gets a generous ceiling; security-sensitive endpoints
+    // declare their smaller limits at the controller method.
+    ThrottlerModule.forRoot([{ ttl: 60_000, limit: 1_000 }]),
     CommonModule,
     AuditModule,
+    EmailModule,
     AuthModule,
     OrganizationsModule,
     UsersModule,
@@ -87,6 +74,7 @@ import { UsersModule } from './users/users.module';
     HealthModule,
   ],
   providers: [
+    { provide: APP_GUARD, useClass: ThrottlerGuard },
     { provide: APP_GUARD, useClass: JwtAuthGuard },
     { provide: APP_GUARD, useClass: DeviceAuthGuard },
     { provide: APP_GUARD, useClass: PermissionsGuard },

@@ -1,6 +1,6 @@
-# FIELDLINE Virtual Consultation Platform — Phase 3
+# FIELDLINE Virtual Consultation Platform — Phase 3 + Auth Management
 
-Phase 3 is a working headset and remote-control vertical slice: RealWear endpoints can be provisioned as separate device principals, report authoritative presence, ring and initiate consultations, join through LiveKit, and accept time-boxed camera instructions only after wearer approval. The portal adds concrete contact/group/device targets and an explicit control-custody rail while every Phase 1 and Phase 2 workflow remains intact.
+Phase 3 is a working headset and remote-control vertical slice: RealWear endpoints can be provisioned as separate device principals, report authoritative presence, ring and initiate consultations, join through LiveKit, and accept time-boxed camera instructions only after wearer approval. The platform now also includes the tenant invitation, password recovery/change, session-management, React Email, and Resend delivery vertical slice while preserving every Phase 1–3 workflow.
 
 The source specification is [consultation-platform-spec.md](./consultation-platform-spec.md). Phase 2’s runtime/security design is in [docs/phase-2-architecture.md](./docs/phase-2-architecture.md), and its two-pass visual design note is in [docs/phase-2-design-note.md](./docs/phase-2-design-note.md). Phase 3 is defined by [docs/phase-3-architecture.md](./docs/phase-3-architecture.md), [docs/phase-3-design-note.md](./docs/phase-3-design-note.md), and [docs/phase-3-implementation-prompt.md](./docs/phase-3-implementation-prompt.md).
 
@@ -72,6 +72,20 @@ Email:     admin@northstar.example
 Password:  ChangeMe123!
 ```
 
+### Transactional email locally
+
+`EMAIL_PROVIDER=fake` is the default development and test boundary. It renders the backend-owned React Email component to HTML and plain text, persists safe delivery evidence, and captures the message in memory without making a network request. User creation is invitation-only: choose at least one role in **People**, then use the link captured by a test fixture or switch to Resend for an actual mailbox.
+
+Preview all templates during development with:
+
+```bash
+npm run email:dev -w @realwear/api
+```
+
+The preview server runs on `http://localhost:3002`. Preview data is representative only; the API renders the same source-controlled components again at send time.
+
+For real delivery, verify a sending domain in Resend, create an API key scoped to sending, and set `EMAIL_PROVIDER=resend`, `RESEND_API_KEY`, and `EMAIL_FROM` to an address on that domain. `EMAIL_REPLY_TO` is optional. Production validation rejects the fake provider or an absent key. A verified domain, authorized recipient, and actual inbox delivery are external deployment checks—not proven by the local suite.
+
 ## Environment variables
 
 | Variable                                                               | Used by    | Purpose                                                |
@@ -79,6 +93,11 @@ Password:  ChangeMe123!
 | `DATABASE_URL`, `REDIS_URL`                                            | API/worker | PostgreSQL authority and LiveKit/worker coordination   |
 | `JWT_ACCESS_SECRET`, `JWT_REFRESH_SECRET`                              | API        | Distinct secrets of at least 32 characters             |
 | `DEVICE_JWT_SECRET`                                                    | API        | Dedicated device-principal signing secret              |
+| `AUTH_TOKEN_SECRET`                                                    | API        | Dedicated HMAC secret for invitation/reset digests     |
+| `EMAIL_PROVIDER`, `RESEND_API_KEY`                                     | API        | Deterministic fake delivery or production Resend       |
+| `EMAIL_FROM`, `EMAIL_REPLY_TO`                                         | API        | Verified sender and optional support reply address     |
+| `APP_PUBLIC_URL`                                                       | API        | Trusted base for fragment-based email action links     |
+| `USER_INVITATION_TTL_SECONDS`, `PASSWORD_RESET_TTL_SECONDS`            | API        | 72-hour invitation and 30-minute recovery defaults     |
 | `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET` | API/worker | Sole durable asset provider and signing credentials    |
 | `MEDIA_PROVIDER`                                                       | API        | `fake` for deterministic development/test or `livekit` |
 | `LIVEKIT_API_URL`, `LIVEKIT_WS_URL`                                    | API        | Internal server API and public browser signaling URLs  |
@@ -101,7 +120,11 @@ Cloudinary may be absent only in development/test when capture is not used; prod
 
 Every user belongs to one organization. The access token resolves a request-scoped `TenantContext`; all tenant-owned repository operations include `organizationId`, while the global permissions guard enforces `@RequirePermissions()` metadata. Frontend `<Can>` checks improve the interface but are never treated as authorization.
 
-Passwords use Argon2. Access JWTs are short lived, while refresh tokens are held in HTTP-only cookies and rotate on use; replaying an old refresh token is rejected. Mutations, sign-ins, call reads, role changes, and asset access create append-only audit rows. Normal tenant resources are soft deleted.
+Passwords use Argon2 with a shared 12–128 character policy. Access JWTs are short lived, while refresh tokens are held in HTTP-only cookies and rotate on use. Refresh sessions belong to a family; replaying a rotated token revokes that family. A credential version is checked against the user row on every authenticated request, so password reset/change, disable/delete, and sign-out-everywhere invalidate existing access JWTs immediately. Mutations, sign-ins, invitation/recovery events, role changes, and asset access create append-only audit rows. Normal tenant resources are soft deleted.
+
+Invitation and reset links put a 32-byte opaque token in the URL fragment. The browser removes that fragment from history before sending the token in a JSON body. PostgreSQL stores only a unique HMAC-SHA-256 digest keyed by `AUTH_TOKEN_SECRET`; raw tokens, complete token-bearing URLs, rendered email bodies, passwords, and provider secrets are neither persisted nor audited. Tokens are purpose-specific, single-use, expiring, replaced transactionally, and guarded by row locks on consumption.
+
+Password recovery takes workspace slug plus email and always returns the same `202` response. Only active users in active organizations receive email. Provider failures remain operational evidence rather than an account-enumeration signal. Invitation delivery failures preserve the invited user and can be retried from **People**; resend revokes the prior link and creates a fresh delivery attempt.
 
 Cloudinary is the only durable file provider in v1. The `AssetProvider` contract supports signed uploads, response verification, authenticated delivery signing, server-stream upload, and deletion. The production adapter scopes public IDs as `organizations/{organizationId}/calls/{callId}/{assetId}` and always uses authenticated delivery. A fake adapter keeps provider tests deterministic.
 
@@ -111,27 +134,42 @@ LiveKit webhooks—not browser claims—drive participant sessions and call acti
 
 ## Commands
 
-| Command                  | Result                                                              |
-| ------------------------ | ------------------------------------------------------------------- |
-| `npm run dev`            | Start API, worker, and web watchers                                 |
-| `npm run build`          | Build every workspace                                               |
-| `npm run typecheck`      | Type-check every workspace                                          |
-| `npm run lint`           | Run API ESLint and web Oxlint                                       |
-| `npm test`               | Run API unit and web component tests                                |
-| `npm run test:e2e`       | Run PostgreSQL API integration tests, then Playwright browser tests |
-| `npm run format`         | Format the workspace                                                |
-| `npm run format:check`   | Verify formatting                                                   |
-| `npm run db:schema:log`  | Preview SQL needed to align PostgreSQL with the entities            |
-| `npm run db:schema:sync` | Explicitly align PostgreSQL with the entities                       |
-| `npm run db:seed`        | Create the demo tenant and operational records                      |
+| Command                              | Result                                                              |
+| ------------------------------------ | ------------------------------------------------------------------- |
+| `npm run dev`                        | Start API, worker, and web watchers                                 |
+| `npm run build`                      | Build every workspace                                               |
+| `npm run typecheck`                  | Type-check every workspace                                          |
+| `npm run lint`                       | Run API ESLint and web Oxlint                                       |
+| `npm test`                           | Run API unit and web component tests                                |
+| `npm run test:e2e`                   | Run PostgreSQL API integration tests, then Playwright browser tests |
+| `npm run format`                     | Format the workspace                                                |
+| `npm run format:check`               | Verify formatting                                                   |
+| `npm run db:schema:log`              | Preview SQL needed to align PostgreSQL with the entities            |
+| `npm run db:schema:sync`             | Explicitly align PostgreSQL with the entities                       |
+| `npm run db:seed`                    | Create the demo tenant and operational records                      |
+| `npm run email:dev -w @realwear/api` | Preview backend React Email templates locally                       |
 
 The API integration suite uses `consultation_test` by default and drops/recreates that database schema. The Playwright suite expects the seeded development database and reuses running API/web servers; otherwise its configuration starts them.
+
+This repository deliberately uses no database migrations. TypeORM entity metadata is the schema source of truth. For shared deployment, review `npm run db:schema:log` against an owned non-production/staging database, then run the explicitly approved `npm run db:schema:sync`. Never point schema synchronization at a database whose ownership or backup state is uncertain.
+
+## Authentication workflows
+
+1. An OrgAdmin opens **People**, selects one or more tenant roles, and sends an invitation. The user remains `invited`; no administrator-created password exists.
+2. The email link opens `/accept-invitation#token=…`. The page validates without consuming, removes the fragment, and activates the account only after a compliant password is submitted. It then returns to login with the workspace prefilled.
+3. `/forgot-password` accepts workspace plus email and shows a generic success state. `/reset-password#token=…` validates the one-time credential, changes the Argon2 hash, closes every session, and returns to login.
+4. Every signed-in user can open **Security** to change their password, inspect bounded session metadata, revoke one browser, or sign out everywhere. Credential change and current/all-session revocation clear browser state and require login again.
+
+Invitation resend and revoke are permission-checked tenant endpoints. Failed email attempts appear as `delivery failed`; an administrator retries with **Resend invitation**, which retires all older outstanding links. Password-reset delivery failure remains intentionally invisible to the public caller.
 
 ## Implemented surface
 
 - Organization onboarding, settings, and a real readiness calculation
 - Login, session restoration, rotating refresh, logout, and current-user API
-- User CRUD, starter roles, role CRUD, permission matrix, and assignments
+- Tenant invitations with initial roles, resend/revoke/accept lifecycle, and delivery states
+- Non-enumerating password recovery, authenticated password change, session ledger/revocation, and immediate credential-version invalidation
+- Backend-owned React Email invitation/reset/change notices through fake or Resend providers, with safe persisted delivery evidence
+- User administration, starter roles, role CRUD, permission matrix, last-OrgAdmin protection, and assignments
 - Contact CRUD, contact-group CRUD/membership, and device CRUD
 - Hashed single-use headset pairing, revocable device credentials, dedicated device JWTs, and WebSocket heartbeats
 - Redis-fanned device rings/custody events with presence rebuilt from live sessions after restart
@@ -152,7 +190,7 @@ The API integration suite uses `consultation_test` by default and drops/recreate
 
 - A user belongs to exactly one organization.
 - Organization onboarding is public in the prototype so a first admin can be created; place an operator-controlled provisioning boundary around it before production use.
-- Email delivery is not connected. `invited` users await a future invitation workflow; an `active` development user requires a temporary password.
+- The fake email provider does not deliver to an inbox; production requires Resend configuration and a verified sending domain.
 - Starter roles are cloned into each organization from the fixed permission catalog.
 - User invitations are in-app and same-organization only. Device rings use the authenticated gateway; email and public join links are not connected.
 - The native RealWear source is checked in, but this environment has no Android SDK or Gradle installation, so hardware APK validation remains a fleet/deployment step.

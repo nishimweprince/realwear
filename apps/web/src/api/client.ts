@@ -1,4 +1,5 @@
 import axios from "axios";
+import { useDeviceSessionStore } from "../stores/device-session-store";
 import { useSessionStore } from "../stores/session-store";
 
 export const api = axios.create({
@@ -35,6 +36,18 @@ api.interceptors.response.use(
 export const publicApi = axios.create({
   baseURL: import.meta.env.VITE_API_URL ?? "http://localhost:3000/api/v1",
   headers: { "Content-Type": "application/json" },
+});
+
+/** Device-authenticated requests remain independent from operator auth. */
+export const deviceApi = axios.create({
+  baseURL: import.meta.env.VITE_API_URL ?? "http://localhost:3000/api/v1",
+  headers: { "Content-Type": "application/json" },
+});
+
+deviceApi.interceptors.request.use((config) => {
+  const token = useDeviceSessionStore.getState().accessToken;
+  if (token) config.headers.Authorization = "Bearer " + token;
+  return config;
 });
 
 export function apiErrorMessage(error: unknown) {

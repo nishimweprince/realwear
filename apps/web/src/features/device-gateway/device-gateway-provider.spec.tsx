@@ -1,0 +1,190 @@
+import { act, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { useDeviceSessionStore } from "../../stores/device-session-store";
+import { writeDeviceCredential } from "../device-setup/device-credential-store";
+import { useDeviceGateway } from "./device-gateway-context";
+import { DeviceGatewayProvider } from "./device-gateway-provider";
+
+const { post } = vi.hoisted(() => ({ post: vi.fn() }));
+vi.mock("../../api/client", () => ({ deviceApi: { post } }));
+
+class FakeWebSocket {
+  static instances: FakeWebSocket[] = [];
+  readonly url: string;
+  readyState = 0;
+  sent: string[] = [];
+  private listeners = new Map<string, Set<(event: never) => void>>();
+
+  constructor(url: string) {
+    this.url = url;
+    FakeWebSocket.instances.push(this);
+  }
+
+  addEventListener(type: string, listener: (event: never) => void) {
+    const listeners = this.listeners.get(type) ?? new Set();
+    listeners.add(listener);
+    this.listeners.set(type, listeners);
+  }
+
+  send(data: string) {
+    this.sent.push(data);
+  }
+
+  open() {
+    this.readyState = 1;
+    this.emit("open", {});
+  }
+
+  receive(message: Record<string, unknown>) {
+    this.emit("message", { data: JSON.stringify(message) });
+  }
+
+  close(code = 1000) {
+    this.readyState = 3;
+    this.emit("close", { code });
+  }
+
+  private emit(type: string, event: unknown) {
+    for (const listener of this.listeners.get(type) ?? []) {
+      listener(event as never);
+    }
+  }
+}
+
+const WebSocketImpl = FakeWebSocket as unknown as new (
+  url: string,
+) => WebSocket;
+
+function Probe() {
+  const gateway = useDeviceGateway();
+  return (
+    <div>
+      <span data-testid="status">{gateway.status}</span>
+      <span data-testid="ring">{gateway.ring?.callId ?? "none"}</span>
+      <button onClick={() => void gateway.respondToRing("accept")}>
+        Accept
+      </button>
+    </div>
+  );
+}
+
+function renderProvider() {
+  return render(
+    <DeviceGatewayProvider WebSocketImpl={WebSocketImpl}>
+      <Probe />
+    </DeviceGatewayProvider>,
+  );
+}
+
+beforeEach(() => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  vi.setSystemTime(new Date("2026-08-21T12:00:00.000Z"));
+  window.localStorage.clear();
+  useDeviceSessionStore.getState().reset();
+  FakeWebSocket.instances = [];
+  post.mockReset();
+  post.mockImplementation((url: string) => {
+    if (url === "/device-auth/token") {
+      const mintCount = post.mock.calls.filter(
+        ([calledUrl]) => calledUrl === "/device-auth/token",
+      ).length;
+      return Promise.resolve({
+        data: {
+          accessToken: `device-token-${mintCount}`,
+          expiresAt: new Date(Date.now() + 100_000).toISOString(),
+        },
+      });
+    }
+    return Promise.resolve({ data: {} });
+  });
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+  act(() => useDeviceSessionStore.getState().reset());
+});
+
+describe("DeviceGatewayProvider", () => {
+  it("stays idle without a stored device credential", () => {
+    renderProvider();
+    expect(screen.getByTestId("status")).toHaveTextContent("idle");
+    expect(post).not.toHaveBeenCalled();
+    expect(FakeWebSocket.instances).toHaveLength(0);
+  });
+
+  it("connects a stored device, receives a ring, and accepts it", async () => {
+    writeDeviceCredential({
+      deviceId: "33333333-3333-4333-8333-333333333333",
+      credential: "credential",
+      internalId: "NORTHS-0042",
+      label: "Bay 3",
+    });
+    renderProvider();
+    await waitFor(() => expect(FakeWebSocket.instances).toHaveLength(1));
+    const socket = FakeWebSocket.instances[0];
+    act(() => {
+      socket.open();
+      socket.receive({
+        type: "gateway.ready",
+        heartbeatIntervalSeconds: 30,
+        serverTime: new Date().toISOString(),
+      });
+    });
+    expect(screen.getByTestId("status")).toHaveTextContent("online");
+
+    act(() => {
+      socket.receive({
+        type: "call.ring",
+        deviceId: "33333333-3333-4333-8333-333333333333",
+        organizationId: "organization-1",
+        occurredAt: "2026-08-21T12:00:00.000Z",
+        payload: {
+          callId: "call-42",
+          callerUserId: "user-1",
+          callerDeviceId: null,
+          mode: "video",
+          recordingMode: "off",
+          expiresInSeconds: 60,
+        },
+      });
+    });
+    expect(screen.getByTestId("ring")).toHaveTextContent("call-42");
+    expect(useDeviceSessionStore.getState().ring?.expiresAt).toBe(
+      "2026-08-21T12:01:00.000Z",
+    );
+
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    await user.click(screen.getByRole("button", { name: "Accept" }));
+    await waitFor(() =>
+      expect(useDeviceSessionStore.getState().activeCallId).toBe("call-42"),
+    );
+    expect(useDeviceSessionStore.getState().activeCallMode).toBe("video");
+    expect(useDeviceSessionStore.getState().ring).toBeNull();
+    expect(post).toHaveBeenCalledWith(
+      "/device/calls/call-42/invitations/respond",
+      { response: "accept" },
+    );
+  });
+
+  it("refreshes at 80% of the token TTL and reconnects with the new token", async () => {
+    writeDeviceCredential({
+      deviceId: "33333333-3333-4333-8333-333333333333",
+      credential: "credential",
+      internalId: null,
+      label: "Bay 3",
+    });
+    renderProvider();
+    await waitFor(() => expect(FakeWebSocket.instances).toHaveLength(1));
+    expect(FakeWebSocket.instances[0].url).toContain("device-token-1");
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(80_000);
+    });
+    await waitFor(() => expect(FakeWebSocket.instances).toHaveLength(2));
+    expect(FakeWebSocket.instances[1].url).toContain("device-token-2");
+    expect(
+      post.mock.calls.filter(([url]) => url === "/device-auth/token"),
+    ).toHaveLength(2);
+  });
+});

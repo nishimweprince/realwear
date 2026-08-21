@@ -9,6 +9,18 @@ export enum UserStatus {
   Disabled = 'disabled',
 }
 
+export enum EmailDeliveryType {
+  UserInvitation = 'user_invitation',
+  PasswordReset = 'password_reset',
+  PasswordChanged = 'password_changed',
+}
+
+export enum EmailDeliveryStatus {
+  Pending = 'pending',
+  Sent = 'sent',
+  Failed = 'failed',
+}
+
 export enum DeviceType {
   RealWear = 'realwear',
   Web = 'web',

@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import { InjectRepository } from '@nestjs/typeorm';
 import * as argon2 from 'argon2';
+import { randomUUID } from 'node:crypto';
 import { IsNull, Repository } from 'typeorm';
 import { AuditService } from '../audit/audit.service';
 import {
@@ -18,6 +19,7 @@ import type {
   RefreshTokenPayload,
 } from './auth.types';
 import { LoginDto } from './dto/login.dto';
+import { durationToMilliseconds } from './duration';
 
 export interface RequestMetadata {
   ip?: string;
@@ -75,7 +77,11 @@ export class AuthService {
     user.lastLoginAt = new Date();
     await this.users.save(user);
     const sessionUser = this.toAuthenticatedUser(user);
-    const tokens = await this.issueTokens(sessionUser, metadata);
+    const tokens = await this.issueTokens(
+      sessionUser,
+      user.credentialVersion,
+      metadata,
+    );
     await this.audit.record({
       organizationId: user.organizationId,
       actorUserId: user.id,
@@ -110,13 +116,32 @@ export class AuthService {
       .addSelect('session.tokenHash')
       .where('session.id = :id', { id: payload.sid })
       .andWhere('session.userId = :userId', { userId: payload.sub })
-      .andWhere('session.revokedAt IS NULL')
-      .andWhere('session.expiresAt > now()')
       .getOne();
     if (!session || !(await argon2.verify(session.tokenHash, rawToken))) {
       throw new UnauthorizedException(
         'Refresh session is invalid or already used',
       );
+    }
+    if (session.revokedAt) {
+      if (session.replacedById && session.familyId) {
+        await this.revokeFamily(session.familyId);
+        await this.audit.record({
+          organizationId: payload.organizationId,
+          actorUserId: payload.sub,
+          action: 'auth.refresh_replay_detected',
+          targetType: 'refresh_session',
+          targetId: session.id,
+          ip: metadata.ip,
+          userAgent: metadata.userAgent,
+          context: { familyId: session.familyId },
+        });
+      }
+      throw new UnauthorizedException(
+        'Refresh session is invalid or already used',
+      );
+    }
+    if (session.expiresAt.getTime() <= Date.now()) {
+      throw new UnauthorizedException('Refresh session is invalid or expired');
     }
 
     const user = await this.users.findOne({
@@ -127,12 +152,22 @@ export class AuthService {
       },
       relations: { organization: true, roles: true },
     });
-    if (!user || user.organization.status !== OrganizationStatus.Active) {
+    if (
+      !user ||
+      user.organization.status !== OrganizationStatus.Active ||
+      payload.credentialVersion !== user.credentialVersion ||
+      payload.familyId !== session.familyId
+    ) {
       throw new UnauthorizedException('Account is no longer active');
     }
 
     const sessionUser = this.toAuthenticatedUser(user);
-    const tokens = await this.issueTokens(sessionUser, metadata);
+    const tokens = await this.issueTokens(
+      sessionUser,
+      user.credentialVersion,
+      metadata,
+      session.familyId,
+    );
     const replacementPayload = await this.jwt.verifyAsync<RefreshTokenPayload>(
       tokens.refreshToken,
       { secret: this.config.getOrThrow<string>('JWT_REFRESH_SECRET') },
@@ -142,10 +177,17 @@ export class AuthService {
       { revokedAt: new Date(), replacedById: replacementPayload.sid },
     );
     if (revoked.affected !== 1) {
-      await this.sessions.update(
-        { id: replacementPayload.sid },
-        { revokedAt: new Date() },
-      );
+      await this.revokeFamily(session.familyId);
+      await this.audit.record({
+        organizationId: user.organizationId,
+        actorUserId: user.id,
+        action: 'auth.refresh_replay_detected',
+        targetType: 'refresh_session',
+        targetId: session.id,
+        ip: metadata.ip,
+        userAgent: metadata.userAgent,
+        context: { familyId: session.familyId },
+      });
       throw new UnauthorizedException('Refresh session was already used');
     }
 
@@ -175,18 +217,22 @@ export class AuthService {
 
   private async issueTokens(
     user: AuthenticatedUser,
+    credentialVersion: number,
     metadata: RequestMetadata,
+    existingFamilyId?: string,
   ) {
     const refreshTtl = this.config.get<string>('JWT_REFRESH_TTL', '7d');
+    const familyId = existingFamilyId ?? randomUUID();
     const session = await this.sessions.save(
       this.sessions.create({
         userId: user.id,
+        familyId,
         tokenHash: 'pending',
-        expiresAt: new Date(Date.now() + this.ttlToMilliseconds(refreshTtl)),
+        expiresAt: new Date(Date.now() + durationToMilliseconds(refreshTtl)),
         revokedAt: null,
         replacedById: null,
         ip: metadata.ip ?? null,
-        userAgent: metadata.userAgent ?? null,
+        userAgent: metadata.userAgent?.slice(0, 500) ?? null,
       }),
     );
 
@@ -195,11 +241,14 @@ export class AuthService {
       organizationId: user.organizationId,
       type: 'access',
       aud: 'user',
+      credentialVersion,
     };
     const refreshPayload: RefreshTokenPayload = {
       sub: user.id,
       organizationId: user.organizationId,
       sid: session.id,
+      familyId,
+      credentialVersion,
       type: 'refresh',
     };
     const [accessToken, refreshToken] = await Promise.all([
@@ -237,18 +286,10 @@ export class AuthService {
     };
   }
 
-  private ttlToMilliseconds(ttl: string) {
-    const match = /^(\d+)([smhd])$/.exec(ttl);
-    if (!match) {
-      throw new Error('Unsupported JWT refresh TTL: ' + ttl);
-    }
-    const value = Number(match[1]);
-    const units: Record<string, number> = {
-      s: 1000,
-      m: 60_000,
-      h: 3_600_000,
-      d: 86_400_000,
-    };
-    return value * units[match[2]];
+  private revokeFamily(familyId: string) {
+    return this.sessions.update(
+      { familyId, revokedAt: IsNull() },
+      { revokedAt: new Date() },
+    );
   }
 }

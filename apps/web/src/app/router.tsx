@@ -8,6 +8,26 @@ const LoginPage = lazy(() =>
     default: module.LoginPage,
   })),
 );
+const ForgotPasswordPage = lazy(() =>
+  import("../features/auth/forgot-password-page").then((module) => ({
+    default: module.ForgotPasswordPage,
+  })),
+);
+const ResetPasswordPage = lazy(() =>
+  import("../features/auth/reset-password-page").then((module) => ({
+    default: module.ResetPasswordPage,
+  })),
+);
+const AcceptInvitationPage = lazy(() =>
+  import("../features/auth/accept-invitation-page").then((module) => ({
+    default: module.AcceptInvitationPage,
+  })),
+);
+const AccountSecurityPage = lazy(() =>
+  import("../features/auth/account-security-page").then((module) => ({
+    default: module.AccountSecurityPage,
+  })),
+);
 const DeviceSetupPage = lazy(() =>
   import("../features/device-setup/device-setup-page").then((module) => ({
     default: module.DeviceSetupPage,
@@ -76,6 +96,9 @@ const SettingsPage = lazy(() =>
 
 export const router = createBrowserRouter([
   { path: "/login", element: <LoginPage /> },
+  { path: "/forgot-password", element: <ForgotPasswordPage /> },
+  { path: "/reset-password", element: <ResetPasswordPage /> },
+  { path: "/accept-invitation", element: <AcceptInvitationPage /> },
   // Public by design: the enrollment token in the query string is the only
   // credential a device has at this point, so it sits outside ProtectedLayout.
   { path: "/device-setup", element: <DeviceSetupPage /> },
@@ -84,6 +107,7 @@ export const router = createBrowserRouter([
     element: <ProtectedLayout />,
     children: [
       { index: true, element: <DashboardPage /> },
+      { path: "security", element: <AccountSecurityPage /> },
       {
         path: "users",
         element: (

@@ -1,12 +1,13 @@
 import {
+  ArrayMinSize,
+  ArrayUnique,
   IsEmail,
-  IsEnum,
-  IsOptional,
+  IsArray,
   IsString,
+  IsUUID,
   MaxLength,
   MinLength,
 } from 'class-validator';
-import { UserStatus } from '../../database/entities';
 
 export class CreateUserDto {
   @IsEmail()
@@ -22,12 +23,9 @@ export class CreateUserDto {
   @MaxLength(80)
   lastName!: string;
 
-  @IsOptional()
-  @IsEnum(UserStatus)
-  status: UserStatus = UserStatus.Invited;
-
-  @IsOptional()
-  @IsString()
-  @MinLength(12)
-  temporaryPassword?: string;
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayUnique()
+  @IsUUID('4', { each: true })
+  roleIds!: string[];
 }

@@ -7,20 +7,21 @@
   "license": "UNLICENSED",
   "scripts": {
     "build": "nest build",
-    "format": "prettier --write \"src/**/*.ts\" \"test/**/*.ts\"",
+    "format": "prettier --write \"src/**/*.{ts,tsx}\" \"test/**/*.ts\"",
     "start": "nest start",
     "start:dev": "nest start --watch",
     "start:debug": "nest start --debug --watch",
     "start:prod": "node dist/main",
     "start:worker": "node dist/worker",
     "start:worker:dev": "ts-node -r tsconfig-paths/register src/worker.ts",
-    "lint": "eslint \"{src,test}/**/*.ts\"",
+    "lint": "eslint \"{src,test}/**/*.{ts,tsx}\"",
     "lint:fix": "npm run lint -- --fix",
     "typecheck": "tsc --noEmit",
     "typeorm": "typeorm-ts-node-commonjs -d src/database/data-source.ts",
     "schema:log": "npm run typeorm -- schema:log",
     "schema:sync": "npm run typeorm -- schema:sync",
     "seed": "ts-node -r tsconfig-paths/register src/database/seed.ts",
+    "email:dev": "email dev --dir src/email/templates --port 3002",
     "backfill:device-ids": "ts-node -r tsconfig-paths/register src/database/scripts/backfill-device-internal-ids.ts",
     "test": "jest",
     "test:watch": "jest --watch",
@@ -36,6 +37,7 @@
     "@nestjs/passport": "^11.0.5",
     "@nestjs/platform-express": "^11.0.1",
     "@nestjs/swagger": "^11.2.0",
+    "@nestjs/throttler": "^6.5.0",
     "@nestjs/typeorm": "^11.0.0",
     "argon2": "^0.44.0",
     "class-transformer": "^0.5.1",
@@ -50,8 +52,12 @@
     "passport-jwt": "^4.0.1",
     "pg": "^8.16.3",
     "pino-http": "^10.5.0",
-    "reflect-metadata": "^0.2.2",
+    "react": "^19.2.8",
+    "react-dom": "^19.2.8",
+    "react-email": "^6.9.2",
     "redis": "^5.8.2",
+    "reflect-metadata": "^0.2.2",
+    "resend": "^6.21.0",
     "rxjs": "^7.8.1",
     "typeorm": "^0.3.27",
     "ws": "^8.18.3"
@@ -67,6 +73,8 @@
     "@types/jest": "^30.0.0",
     "@types/node": "^24.0.0",
     "@types/passport-jwt": "^4.0.1",
+    "@types/react": "^19.2.18",
+    "@types/react-dom": "^19.2.4",
     "@types/supertest": "^7.0.0",
     "@types/ws": "^8.18.1",
     "eslint": "^9.18.0",
@@ -88,12 +96,13 @@
     "moduleFileExtensions": [
       "js",
       "json",
-      "ts"
+      "ts",
+      "tsx"
     ],
     "rootDir": "src",
     "testRegex": ".*\\.spec\\.ts$",
     "transform": {
-      "^.+\\.(t|j)s$": "ts-jest"
+      "^.+\\.[tj]sx?$": "ts-jest"
     },
     "collectCoverageFrom": [
       "**/*.(t|j)s"

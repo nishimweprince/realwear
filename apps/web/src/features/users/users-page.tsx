@@ -1,7 +1,7 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ColumnDef } from "@tanstack/react-table";
-import { Pencil, Plus, Trash2 } from "lucide-react";
+import { Pencil, Plus, Send, Trash2, XCircle } from "lucide-react";
 import { useMemo, useState } from "react";
 import { FormProvider, useForm } from "react-hook-form";
 import { api, apiErrorMessage } from "../../api/client";
@@ -22,12 +22,15 @@ import { ConfirmationDialog } from "../../components/ui/confirmation-dialog";
 import { Dialog, DialogContent } from "../../components/ui/dialog";
 import { usePageQuery } from "../../api/queries";
 import { formatDate } from "../../lib/utils";
+import { useAuth } from "../auth/auth-context";
 import { createUserSchema, userSchema, type UserForm } from "./user-schema";
 
 export function UsersPage() {
   const [tableState, setTableState] = useTableState("lastName:asc");
   const [editing, setEditing] = useState<User | null>(null);
   const [dialogOpen, setDialogOpen] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const { user: currentUser } = useAuth();
   const queryClient = useQueryClient();
   const users = usePageQuery<User>("users", "/users", tableState);
   const roles = useQuery({
@@ -38,6 +41,21 @@ export function UsersPage() {
     mutationFn: (id: string) => api.delete("/users/" + id),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["users"] }),
   });
+  const invitationAction = useMutation({
+    mutationFn: ({ id, action }: { id: string; action: "resend" | "revoke" }) =>
+      api.post(`/users/${id}/invitation/${action}`),
+    onSuccess: () => {
+      setActionError(null);
+      void queryClient.invalidateQueries({ queryKey: ["users"] });
+    },
+    onError: (error) => setActionError(apiErrorMessage(error)),
+  });
+  const activeAdminCount =
+    users.data?.data.filter(
+      (user) =>
+        user.status === "active" &&
+        user.roles.some((role) => role.name === "OrgAdmin"),
+    ).length ?? 0;
   const columns = useMemo<ColumnDef<User>[]>(
     () => [
       {
@@ -57,7 +75,22 @@ export function UsersPage() {
       {
         accessorKey: "status",
         header: "Status",
-        cell: ({ getValue }) => <Badge>{String(getValue())}</Badge>,
+        cell: ({ row }) => (
+          <div className="space-y-1">
+            <Badge>{row.original.status}</Badge>
+            {row.original.status === "invited" && row.original.invitation && (
+              <div
+                className={
+                  row.original.invitation.state === "delivery_failed"
+                    ? "text-[11px] text-[#a54b4b]"
+                    : "text-[11px] text-[#667987]"
+                }
+              >
+                Invitation {row.original.invitation.state.replace("_", " ")}
+              </div>
+            )}
+          </div>
+        ),
       },
       {
         id: "roles",
@@ -88,6 +121,43 @@ export function UsersPage() {
         enableSorting: false,
         cell: ({ row }) => (
           <div className="flex justify-end gap-1">
+            {row.original.status === "invited" &&
+              row.original.invitation?.state !== "accepted" && (
+                <>
+                  <Can permission="user.create">
+                    <Button
+                      size="icon"
+                      variant="quiet"
+                      aria-label={`Resend invitation to ${row.original.firstName}`}
+                      onClick={() =>
+                        invitationAction.mutate({
+                          id: row.original.id,
+                          action: "resend",
+                        })
+                      }
+                    >
+                      <Send size={15} />
+                    </Button>
+                  </Can>
+                  {row.original.invitation?.state === "pending" && (
+                    <Can permission="user.update">
+                      <Button
+                        size="icon"
+                        variant="quiet"
+                        aria-label={`Revoke invitation for ${row.original.firstName}`}
+                        onClick={() =>
+                          invitationAction.mutate({
+                            id: row.original.id,
+                            action: "revoke",
+                          })
+                        }
+                      >
+                        <XCircle size={15} />
+                      </Button>
+                    </Can>
+                  )}
+                </>
+              )}
             <Can permission="user.update">
               <Button
                 size="icon"
@@ -101,27 +171,34 @@ export function UsersPage() {
                 <Pencil size={16} />
               </Button>
             </Can>
-            <Can permission="user.delete">
-              <ConfirmationDialog
-                trigger={
-                  <Button
-                    size="icon"
-                    variant="quiet"
-                    aria-label={"Delete " + row.original.firstName}
-                  >
-                    <Trash2 size={16} />
-                  </Button>
-                }
-                title="Delete this user?"
-                description="The user will lose access immediately. Historical audit records remain."
-                onConfirm={() => remove.mutate(row.original.id)}
-              />
-            </Can>
+            {row.original.id !== currentUser?.id &&
+              !(
+                row.original.status === "active" &&
+                row.original.roles.some((role) => role.name === "OrgAdmin") &&
+                activeAdminCount <= 1
+              ) && (
+                <Can permission="user.delete">
+                  <ConfirmationDialog
+                    trigger={
+                      <Button
+                        size="icon"
+                        variant="quiet"
+                        aria-label={"Delete " + row.original.firstName}
+                      >
+                        <Trash2 size={16} />
+                      </Button>
+                    }
+                    title="Delete this user?"
+                    description="The user will lose access immediately. Historical audit records remain."
+                    onConfirm={() => remove.mutate(row.original.id)}
+                  />
+                </Can>
+              )}
           </div>
         ),
       },
     ],
-    [remove],
+    [activeAdminCount, currentUser?.id, invitationAction, remove],
   );
 
   return (
@@ -139,11 +216,19 @@ export function UsersPage() {
               }}
             >
               <Plus size={16} />
-              Add user
+              Invite person
             </Button>
           </Can>
         }
       />
+      {actionError && (
+        <div
+          role="alert"
+          className="rounded-md border border-[#dababa] bg-[#fbf1f1] p-3 text-[13px] text-[#874343]"
+        >
+          {actionError}
+        </div>
+      )}
       <DataTable
         data={users.data?.data ?? []}
         columns={columns}
@@ -161,6 +246,12 @@ export function UsersPage() {
         <UserDialog
           user={editing}
           roles={roles.data ?? []}
+          currentUserId={currentUser?.id}
+          protectLastAdmin={Boolean(
+            editing?.status === "active" &&
+            editing.roles.some((role) => role.name === "OrgAdmin") &&
+            activeAdminCount <= 1,
+          )}
           onSaved={() => {
             setDialogOpen(false);
             void queryClient.invalidateQueries({ queryKey: ["users"] });
@@ -175,10 +266,14 @@ export function UsersPage() {
 function UserDialog({
   user,
   roles,
+  currentUserId,
+  protectLastAdmin,
   onSaved,
 }: {
   user: User | null;
   roles: Role[];
+  currentUserId?: string;
+  protectLastAdmin: boolean;
   onSaved: () => void;
 }) {
   const methods = useForm<UserForm>({
@@ -187,34 +282,39 @@ function UserDialog({
       firstName: user?.firstName ?? "",
       lastName: user?.lastName ?? "",
       email: user?.email ?? "",
-      status: user?.status ?? "invited",
-      temporaryPassword: "",
+      status: user?.status === "disabled" ? "disabled" : "active",
       roleIds: user?.roles.map((role) => role.id) ?? [],
     },
   });
   const save = useMutation({
     mutationFn: async (values: UserForm) => {
-      const base = {
+      const base: {
+        firstName: string;
+        lastName: string;
+        status?: "active" | "disabled";
+      } = {
         firstName: values.firstName,
         lastName: values.lastName,
-        status: values.status,
       };
       if (user) {
+        if (
+          user.status !== "invited" &&
+          user.id !== currentUserId &&
+          !protectLastAdmin
+        )
+          base.status = values.status;
         await api.patch("/users/" + user.id, base);
-        await api.put("/users/" + user.id + "/roles", {
-          roleIds: values.roleIds,
-        });
-      } else {
-        const created = await api.post<User>("/users", {
-          ...base,
-          email: values.email,
-          temporaryPassword: values.temporaryPassword || undefined,
-        });
-        if (values.roleIds.length) {
-          await api.put("/users/" + created.data.id + "/roles", {
+        if (!protectLastAdmin) {
+          await api.put("/users/" + user.id + "/roles", {
             roleIds: values.roleIds,
           });
         }
+      } else {
+        await api.post<User>("/users", {
+          ...base,
+          email: values.email,
+          roleIds: values.roleIds,
+        });
       }
     },
     onSuccess: onSaved,
@@ -223,11 +323,11 @@ function UserDialog({
   });
   return (
     <DialogContent
-      title={user ? "Edit user" : "Add user"}
+      title={user ? "Edit person" : "Invite person"}
       description={
         user
           ? "Update access status and role assignments."
-          : "Create an invitation or an active development account."
+          : "Assign at least one role, then send a one-time activation link."
       }
     >
       <FormProvider {...methods}>
@@ -246,37 +346,45 @@ function UserDialog({
             disabled={Boolean(user)}
             className={user ? "opacity-70" : undefined}
           />
-          <SelectField<UserForm>
-            name="status"
-            label="Access status"
-            options={[
-              { value: "invited", label: "Invited" },
-              { value: "active", label: "Active" },
-              { value: "disabled", label: "Disabled" },
-            ]}
-          />
-          {!user && (
-            <TextField<UserForm>
-              name="temporaryPassword"
-              label="Temporary password"
-              type="password"
-              description="Optional for invitations. Use 12 or more characters for an active demo account."
+          {protectLastAdmin && (
+            <div className="rounded-md border border-[#e2cfad] bg-[#fff9ed] p-3 text-[12px] text-[#825513]">
+              This is the last active OrgAdmin visible in the roster. Its status
+              and roles are protected; assign another active OrgAdmin first.
+            </div>
+          )}
+          {user &&
+            user.status !== "invited" &&
+            user.id !== currentUserId &&
+            !protectLastAdmin && (
+              <SelectField<UserForm>
+                name="status"
+                label="Access status"
+                options={[
+                  { value: "active", label: "Active" },
+                  { value: "disabled", label: "Disabled" },
+                ]}
+              />
+            )}
+          {!protectLastAdmin && (
+            <MultiSelectField<UserForm>
+              name="roleIds"
+              label="Assigned roles"
+              description="A user receives the union of permissions in these roles."
+              options={roles.map((role) => ({
+                value: role.id,
+                label: role.name,
+                description: role.description,
+              }))}
             />
           )}
-          <MultiSelectField<UserForm>
-            name="roleIds"
-            label="Assigned roles"
-            description="A user receives the union of permissions in these roles."
-            options={roles.map((role) => ({
-              value: role.id,
-              label: role.name,
-              description: role.description,
-            }))}
-          />
           <FormError message={methods.formState.errors.root?.message} />
           <div className="flex justify-end gap-2 border-t border-[#d7e1e8] pt-4">
             <Button type="submit" disabled={save.isPending}>
-              {save.isPending ? "Saving…" : "Save user"}
+              {save.isPending
+                ? "Saving…"
+                : user
+                  ? "Save person"
+                  : "Send invitation"}
             </Button>
           </div>
         </form>

@@ -91,6 +91,8 @@ export class OrganizationsService {
         lastName: input.adminLastName.trim(),
         status: UserStatus.Active,
         lastLoginAt: null,
+        activatedAt: new Date(),
+        credentialVersion: 0,
         roles: [adminRole],
       });
       return {

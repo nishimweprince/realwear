@@ -10,14 +10,17 @@ export * from './device-credential.entity';
 export * from './device-provisioning-code.entity';
 export * from './device-session.entity';
 export * from './control-grant.entity';
+export * from './email-delivery.entity';
 export * from './enums';
 export * from './organization.entity';
+export * from './password-reset-token.entity';
 export * from './permission.entity';
 export * from './media-webhook-event.entity';
 export * from './recording-job.entity';
 export * from './refresh-session.entity';
 export * from './role.entity';
 export * from './user.entity';
+export * from './user-invitation.entity';
 
 import { AuditLog } from './audit-log.entity';
 import { CallAsset } from './call-asset.entity';
@@ -31,18 +34,24 @@ import { DeviceCredential } from './device-credential.entity';
 import { DeviceProvisioningCode } from './device-provisioning-code.entity';
 import { DeviceSession } from './device-session.entity';
 import { ControlGrant } from './control-grant.entity';
+import { EmailDelivery } from './email-delivery.entity';
 import { Organization } from './organization.entity';
 import { MediaWebhookEvent } from './media-webhook-event.entity';
 import { Permission } from './permission.entity';
+import { PasswordResetToken } from './password-reset-token.entity';
 import { RecordingJob } from './recording-job.entity';
 import { RefreshSession } from './refresh-session.entity';
 import { Role } from './role.entity';
 import { User } from './user.entity';
+import { UserInvitation } from './user-invitation.entity';
 
 export const ENTITIES = [
   Organization,
   User,
   RefreshSession,
+  UserInvitation,
+  PasswordResetToken,
+  EmailDelivery,
   Permission,
   Role,
   Contact,

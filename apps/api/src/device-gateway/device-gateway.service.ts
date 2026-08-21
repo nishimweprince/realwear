@@ -60,13 +60,17 @@ export class DeviceGatewayService implements OnModuleDestroy {
     await this.rebuildPresenceFromLiveSessions();
     this.server = new WebSocketServer({ noServer: true });
     httpServer.on('upgrade', (request, socket, head) => {
-      const pathname = new URL(request.url ?? '/', 'http://gateway.local')
-        .pathname;
-      if (!pathname.startsWith('/device-gateway')) return;
+      const url = new URL(request.url ?? '/', 'http://gateway.local');
+      if (!url.pathname.startsWith('/device-gateway')) return;
       const authorization = request.headers.authorization;
-      const token = authorization?.startsWith('Bearer ')
+      const headerToken = authorization?.startsWith('Bearer ')
         ? authorization.slice(7)
         : undefined;
+      // Browser WebSocket handshakes cannot carry an Authorization header.
+      // Keep the native client's header path authoritative and accept a query
+      // token only as the browser-compatible fallback.
+      const token =
+        headerToken ?? url.searchParams.get('access_token') ?? undefined;
       if (!token) {
         socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n');
         socket.destroy();

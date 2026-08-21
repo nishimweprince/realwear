@@ -21,6 +21,7 @@ import { Button } from "../ui/button";
 
 const navigation = [
   { to: "/", label: "Readiness", icon: LayoutDashboard },
+  { to: "/security", label: "Security", icon: ShieldCheck },
   { to: "/users", label: "People", icon: Users, permission: "user.read" },
   { to: "/roles", label: "Roles", icon: ShieldCheck, permission: "role.read" },
   {

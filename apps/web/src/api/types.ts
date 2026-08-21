@@ -51,6 +51,37 @@ export interface User extends EntityBase {
   status: "invited" | "active" | "disabled";
   lastLoginAt: string | null;
   roles: Role[];
+  invitation: {
+    id: string;
+    state: "pending" | "expired" | "revoked" | "accepted" | "delivery_failed";
+    expiresAt: string;
+    lastSentAt: string | null;
+    sendCount: number;
+    deliveryStatus: "pending" | "sent" | "failed" | null;
+  } | null;
+}
+
+export type AuthTokenState =
+  "valid" | "invalid" | "expired" | "used" | "revoked";
+
+export interface AuthTokenInspection {
+  state: AuthTokenState;
+  email?: string;
+  firstName?: string;
+  lastName?: string;
+  organizationName?: string;
+  workspaceSlug?: string;
+  expiresAt?: string;
+}
+
+export interface AuthSession {
+  id: string;
+  createdAt: string;
+  expiresAt: string;
+  revokedAt: string | null;
+  current: boolean;
+  ip: string | null;
+  userAgent: string | null;
 }
 
 export interface Contact extends EntityBase {
@@ -220,6 +251,44 @@ export interface ClaimedEnrollment {
   credential: string;
   accessToken: string;
   expiresAt: string;
+}
+
+export interface DeviceAccessToken {
+  accessToken: string;
+  expiresAt: string;
+}
+
+export interface CallRingPayload {
+  callId: string;
+  callerUserId: string | null;
+  callerDeviceId: string | null;
+  mode: "audio" | "video";
+  recordingMode: "off" | "screenshots" | "full";
+  expiresInSeconds: number;
+}
+
+export interface DeviceGatewayReadyMessage {
+  type: "gateway.ready";
+  heartbeatIntervalSeconds: number;
+  serverTime: string;
+}
+
+export interface DeviceHeartbeatAckMessage {
+  type: "heartbeat.ack";
+  serverTime: string;
+}
+
+export interface DeviceGatewayErrorMessage {
+  type: "gateway.error";
+  code: "unsupported_message" | "invalid_json";
+}
+
+export interface DeviceGatewayEventMessage {
+  type: string;
+  deviceId: string;
+  organizationId: string;
+  payload: Record<string, unknown>;
+  occurredAt: string;
 }
 
 export interface CallParticipant {

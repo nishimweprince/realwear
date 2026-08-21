@@ -15,11 +15,14 @@ export interface AccessTokenPayload {
   organizationId: string;
   type: 'access';
   aud: 'user';
+  credentialVersion: number;
 }
 
 export interface RefreshTokenPayload {
   sub: string;
   organizationId: string;
   sid: string;
+  familyId: string;
+  credentialVersion: number;
   type: 'refresh';
 }

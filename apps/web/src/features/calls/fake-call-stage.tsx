@@ -16,12 +16,14 @@ export function FakeCallStage({
   participants,
   onEnd,
   ending,
+  endLabel = "End for everyone",
   children,
 }: {
   call: Call;
   participants: CallParticipant[];
   onEnd: () => void;
   ending: boolean;
+  endLabel?: string;
   children?: ReactNode;
 }) {
   const activeParticipants = participants.filter((item) => !item.leftAt);
@@ -81,7 +83,7 @@ export function FakeCallStage({
         {children}
         <span className="mx-1 hidden h-6 w-px bg-[#d7e1e8] sm:block" />
         <Button variant="danger" size="sm" disabled={ending} onClick={onEnd}>
-          <PhoneOff size={15} /> {ending ? "Ending…" : "End for everyone"}
+          <PhoneOff size={15} /> {ending ? "Ending…" : endLabel}
         </Button>
         {call.recordingMode === "full" ? (
           <span className="inline-flex items-center gap-1.5 rounded-full bg-[#fbf1f1] px-2.5 py-1 text-[10px] font-medium text-[#874343]">

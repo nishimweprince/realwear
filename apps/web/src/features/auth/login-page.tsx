@@ -1,7 +1,13 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { ArrowRight } from "lucide-react";
-import { FormProvider, useForm } from "react-hook-form";
-import { Navigate, useLocation, useNavigate } from "react-router-dom";
+import { FormProvider, useForm, useWatch } from "react-hook-form";
+import {
+  Link,
+  Navigate,
+  useLocation,
+  useNavigate,
+  useSearchParams,
+} from "react-router-dom";
 import { z } from "zod";
 import { apiErrorMessage } from "../../api/client";
 import { FormError, TextField } from "../../components/form/fields";
@@ -23,14 +29,20 @@ export function LoginPage() {
   const { user, login } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
+  const [search] = useSearchParams();
   const methods = useForm<LoginForm>({
     resolver: zodResolver(schema),
     defaultValues: {
-      organizationSlug: "northstar",
-      email: "admin@northstar.example",
-      password: "ChangeMe123!",
+      organizationSlug: search.get("workspace") ?? "",
+      email: search.get("email") ?? "",
+      password: "",
     },
   });
+  const workspace = useWatch({
+    control: methods.control,
+    name: "organizationSlug",
+  });
+  const email = useWatch({ control: methods.control, name: "email" });
 
   if (user) return <Navigate to="/" replace />;
 
@@ -74,7 +86,7 @@ export function LoginPage() {
               <TextField<LoginForm>
                 name="organizationSlug"
                 label="Workspace"
-                description="For the demo, use northstar."
+                description="Use the workspace slug from your invitation or administrator."
               />
               <TextField<LoginForm>
                 name="email"
@@ -82,6 +94,14 @@ export function LoginPage() {
                 type="email"
                 autoComplete="email"
               />
+              <div className="flex justify-end">
+                <Link
+                  className="text-[12px] text-[#3f7ca6] hover:underline"
+                  to={`/forgot-password?workspace=${encodeURIComponent(workspace)}&email=${encodeURIComponent(email)}`}
+                >
+                  Forgot password?
+                </Link>
+              </div>
               <TextField<LoginForm>
                 name="password"
                 label="Password"
@@ -99,9 +119,12 @@ export function LoginPage() {
               </Button>
             </form>
           </FormProvider>
-          <p className="mt-6 border-t border-[#d7e1e8] pt-4 text-[11px] text-[#667987]">
-            DEMO · northstar / admin@northstar.example / ChangeMe123!
-          </p>
+          {import.meta.env.DEV && (
+            <p className="mt-6 border-t border-[#d7e1e8] pt-4 text-[11px] text-[#667987]">
+              Development seed credentials are documented in the repository
+              README.
+            </p>
+          )}
         </div>
       </section>
     </main>

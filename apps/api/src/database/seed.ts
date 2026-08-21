@@ -139,6 +139,8 @@ async function seed() {
       lastName: 'Morgan',
       status: UserStatus.Active,
       lastLoginAt: null,
+      activatedAt: new Date(),
+      credentialVersion: 0,
       roles: [roles.get('OrgAdmin')!],
     });
     const operator = await users.save({
@@ -149,6 +151,8 @@ async function seed() {
       lastName: 'Lee',
       status: UserStatus.Active,
       lastLoginAt: null,
+      activatedAt: new Date(),
+      credentialVersion: 0,
       roles: [roles.get('Operator')!],
     });
     await users.save({
@@ -159,6 +163,8 @@ async function seed() {
       lastName: 'Patel',
       status: UserStatus.Active,
       lastLoginAt: null,
+      activatedAt: new Date(),
+      credentialVersion: 0,
       roles: [roles.get('Viewer')!],
     });
     await users.save({
@@ -169,6 +175,8 @@ async function seed() {
       lastName: 'Chen',
       status: UserStatus.Invited,
       lastLoginAt: null,
+      activatedAt: null,
+      credentialVersion: 0,
       roles: [],
     });
 

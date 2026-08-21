@@ -1,25 +1,31 @@
 import { type INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { mkdir, stat, writeFile } from 'node:fs/promises';
+import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
 import request from 'supertest';
 import { DataSource } from 'typeorm';
+import { WebSocket, type ClientOptions, type RawData } from 'ws';
 import { AppModule } from '../src/app.module';
 import { ASSET_PROVIDER } from '../src/assets/asset-provider';
 import { FakeAssetProvider } from '../src/assets/fake-asset.provider';
 import { configureApp } from '../src/configure-app';
+import { FakeEmailProvider } from '../src/email/fake-email.provider';
 import {
   AssetStatus,
+  AuditLog,
   CallAsset,
   ControlGrant,
   Device,
   DeviceSession,
   DeviceStatus,
+  EmailDelivery,
   Organization,
   RecordingJob,
   RecordingJobStatus,
 } from '../src/database/entities';
 import { JobsService } from '../src/jobs/jobs.service';
+import { DeviceGatewayService } from '../src/device-gateway/device-gateway.service';
 
 interface Session {
   id: string;
@@ -34,6 +40,7 @@ describe('Consultation platform vertical slice (e2e)', () => {
   let operator: Session;
   let phase2CallId: string;
   let jobs: JobsService;
+  let fakeEmail: FakeEmailProvider;
 
   const admin = {
     adminFirstName: 'Test',
@@ -52,9 +59,14 @@ describe('Consultation platform vertical slice (e2e)', () => {
     configureApp(app, { swagger: false });
     await app.init();
     jobs = app.get(JobsService);
+    fakeEmail = app.get(FakeEmailProvider);
     const database = app.get(DataSource);
     await database.dropDatabase();
     await database.synchronize();
+    await app.listen(0, '127.0.0.1');
+    await app
+      .get(DeviceGatewayService)
+      .attach(app.getHttpServer() as import('node:http').Server);
 
     await onboard('Northstar Test', 'northstar-test', 'admin@northstar.test');
     await onboard('Summit Test', 'summit-test', 'admin@summit.test');
@@ -69,26 +81,14 @@ describe('Consultation platform vertical slice (e2e)', () => {
       admin.adminPassword,
     );
 
-    const createdOperator = await authenticated(northstar)
-      .post('/api/v1/users')
-      .send({
-        firstName: 'Field',
-        lastName: 'Operator',
-        email: 'operator@northstar.test',
-        status: 'active',
-        temporaryPassword: 'OperatorPassword123!',
-      })
-      .expect(201);
-    const roles = await authenticated(northstar)
-      .get('/api/v1/roles')
-      .expect(200);
-    const operatorRole = roles.body.find(
-      (role: { name: string }) => role.name === 'Operator',
+    await inviteAndActivate(
+      northstar,
+      'Field',
+      'Operator',
+      'operator@northstar.test',
+      'Operator',
+      'OperatorPassword123!',
     );
-    await authenticated(northstar)
-      .put('/api/v1/users/' + createdOperator.body.id + '/roles')
-      .send({ roleIds: [operatorRole.id] })
-      .expect(200);
     operator = await login(
       'northstar-test',
       'operator@northstar.test',
@@ -97,6 +97,9 @@ describe('Consultation platform vertical slice (e2e)', () => {
   });
 
   afterAll(async () => {
+    // Let fire-and-forget gateway message handlers finish their persistence
+    // before Nest tears down the shared TypeORM connection.
+    await new Promise((resolve) => setTimeout(resolve, 50));
     await app.close();
   });
 
@@ -106,10 +109,18 @@ describe('Consultation platform vertical slice (e2e)', () => {
       .set('Cookie', northstar.refreshCookie)
       .expect(200);
     expect(first.body.accessToken).toEqual(expect.any(String));
+    const rotatedCookie = (
+      first.headers['set-cookie'] as unknown as string[]
+    )[0].split(';')[0];
 
     await request(app.getHttpServer())
       .post('/api/v1/auth/refresh')
       .set('Cookie', northstar.refreshCookie)
+      .expect(401);
+
+    await request(app.getHttpServer())
+      .post('/api/v1/auth/refresh')
+      .set('Cookie', rotatedCookie)
       .expect(401);
   });
 
@@ -162,26 +173,14 @@ describe('Consultation platform vertical slice (e2e)', () => {
   });
 
   it('enforces backend permissions even when a client calls an action directly', async () => {
-    const createdUser = await authenticated(northstar)
-      .post('/api/v1/users')
-      .send({
-        firstName: 'View',
-        lastName: 'Only',
-        email: 'viewer@northstar.test',
-        status: 'active',
-        temporaryPassword: 'ViewerPassword123!',
-      })
-      .expect(201);
-    const roles = await authenticated(northstar)
-      .get('/api/v1/roles')
-      .expect(200);
-    const viewerRole = roles.body.find(
-      (role: { name: string }) => role.name === 'Viewer',
+    await inviteAndActivate(
+      northstar,
+      'View',
+      'Only',
+      'viewer@northstar.test',
+      'Viewer',
+      'ViewerPassword123!',
     );
-    await authenticated(northstar)
-      .put('/api/v1/users/' + createdUser.body.id + '/roles')
-      .send({ roleIds: [viewerRole.id] })
-      .expect(200);
     const viewer = await login(
       'northstar-test',
       'viewer@northstar.test',
@@ -590,7 +589,7 @@ describe('Consultation platform vertical slice (e2e)', () => {
       })
       .expect(409);
 
-    await request(app.getHttpServer())
+    const exchanged = await request(app.getHttpServer())
       .post('/api/v1/device-auth/token')
       .send({ deviceId: device.body.id, credential: claimed.body.credential })
       .expect(201)
@@ -598,11 +597,42 @@ describe('Consultation platform vertical slice (e2e)', () => {
         expect(response.body.accessToken).toEqual(expect.any(String)),
       );
 
+    const beforeConnection = await app
+      .get(DataSource)
+      .getRepository(Device)
+      .findOneByOrFail({ id: device.body.id });
+    expect(beforeConnection.status).toBe(DeviceStatus.Offline);
+
+    const queryConnection = await openGateway(
+      `?access_token=${encodeURIComponent(exchanged.body.accessToken)}`,
+    );
+    expect(queryConnection.ready).toMatchObject({
+      type: 'gateway.ready',
+      heartbeatIntervalSeconds: expect.any(Number),
+    });
+    queryConnection.socket.send(JSON.stringify({ type: 'session.start' }));
+    expect(await nextGatewayMessage(queryConnection.socket)).toMatchObject({
+      type: 'heartbeat.ack',
+    });
+    queryConnection.socket.send(JSON.stringify({ type: 'heartbeat' }));
+    expect(await nextGatewayMessage(queryConnection.socket)).toMatchObject({
+      type: 'heartbeat.ack',
+    });
+    await closeGateway(queryConnection.socket);
+
+    const headerConnection = await openGateway('', {
+      headers: { Authorization: `Bearer ${exchanged.body.accessToken}` },
+    });
+    expect(headerConnection.ready.type).toBe('gateway.ready');
+    await closeGateway(headerConnection.socket);
+    await expectGatewayRejected();
+
     const stored = await app
       .get(DataSource)
       .getRepository(Device)
       .findOneByOrFail({ id: device.body.id });
-    expect(stored.status).toBe(DeviceStatus.Offline);
+    expect(stored.status).toBe(DeviceStatus.Online);
+    expect(stored.lastSeenAt).toBeInstanceOf(Date);
     expect(stored.appVersion).toBe('2.0.0-e2e');
     expect(stored.hardwareProfileCapturedAt).toBeInstanceOf(Date);
     expect(stored.hardwareProfile).toMatchObject({
@@ -778,6 +808,386 @@ describe('Consultation platform vertical slice (e2e)', () => {
       .expect(403);
   });
 
+  it('resends and revokes invitations without exposing action credentials', async () => {
+    const roles = await authenticated(northstar)
+      .get('/api/v1/roles')
+      .expect(200);
+    const viewerRole = roles.body.find(
+      (role: { name: string }) => role.name === 'Viewer',
+    );
+    const created = await authenticated(northstar)
+      .post('/api/v1/users')
+      .send({
+        firstName: 'Invite',
+        lastName: 'Lifecycle',
+        email: 'invite-lifecycle@northstar.test',
+        roleIds: [viewerRole.id],
+      })
+      .expect(201);
+    expect(JSON.stringify(created.body)).not.toMatch(
+      /token|acceptanceUrl|passwordHash|digest/i,
+    );
+    const firstToken = tokenFromLastEmail();
+    await app
+      .get(DataSource)
+      .query(
+        'UPDATE "user_invitations" SET "expiresAt" = NOW() - INTERVAL \'1 minute\' WHERE "userId" = $1',
+        [created.body.id],
+      );
+    await request(app.getHttpServer())
+      .post('/api/v1/auth/invitations/inspect')
+      .send({ token: firstToken })
+      .expect(200)
+      .expect(({ body }) => expect(body.state).toBe('expired'));
+
+    await request(app.getHttpServer())
+      .post('/api/v1/auth/login')
+      .send({
+        organizationSlug: 'northstar-test',
+        email: 'invite-lifecycle@northstar.test',
+        password: 'UnacceptedPassword123!',
+      })
+      .expect(401);
+    await authenticated(summit)
+      .post(`/api/v1/users/${created.body.id}/invitation/resend`)
+      .expect(404);
+    const resent = await authenticated(northstar)
+      .post(`/api/v1/users/${created.body.id}/invitation/resend`)
+      .expect(201);
+    expect(JSON.stringify(resent.body)).not.toMatch(
+      /token|acceptanceUrl|digest/i,
+    );
+    const secondToken = tokenFromLastEmail();
+    expect(secondToken).not.toBe(firstToken);
+    await request(app.getHttpServer())
+      .post('/api/v1/auth/invitations/inspect')
+      .send({ token: firstToken })
+      .expect(200)
+      .expect(({ body }) => expect(body.state).toBe('revoked'));
+
+    await authenticated(northstar)
+      .post(`/api/v1/users/${created.body.id}/invitation/revoke`)
+      .expect(201);
+    await request(app.getHttpServer())
+      .post('/api/v1/auth/invitations/inspect')
+      .send({ token: secondToken })
+      .expect(200)
+      .expect(({ body }) => expect(body.state).toBe('revoked'));
+    await request(app.getHttpServer())
+      .post('/api/v1/auth/invitations/accept')
+      .send({
+        token: secondToken,
+        newPassword: 'InvitationPassword123!',
+        passwordConfirmation: 'InvitationPassword123!',
+      })
+      .expect(409);
+  });
+
+  it('keeps failed invitation delivery recoverable through resend', async () => {
+    const roles = await authenticated(northstar)
+      .get('/api/v1/roles')
+      .expect(200);
+    const viewerRole = roles.body.find(
+      (role: { name: string }) => role.name === 'Viewer',
+    );
+    fakeEmail.failWithCode = 'provider_unavailable';
+    const created = await authenticated(northstar)
+      .post('/api/v1/users')
+      .send({
+        firstName: 'Delivery',
+        lastName: 'Failure',
+        email: 'delivery-failure@northstar.test',
+        roleIds: [viewerRole.id],
+      })
+      .expect(201);
+    fakeEmail.failWithCode = null;
+    expect(created.body.invitation).toEqual(
+      expect.objectContaining({
+        state: 'delivery_failed',
+        deliveryStatus: 'failed',
+      }),
+    );
+    await authenticated(northstar)
+      .post(`/api/v1/users/${created.body.id}/invitation/resend`)
+      .expect(201)
+      .expect(({ body }) => expect(body.deliveryStatus).toBe('sent'));
+  });
+
+  it('allows exactly one winner when invitation and reset tokens race', async () => {
+    const roles = await authenticated(northstar)
+      .get('/api/v1/roles')
+      .expect(200);
+    const viewerRole = roles.body.find(
+      (role: { name: string }) => role.name === 'Viewer',
+    );
+    await authenticated(northstar)
+      .post('/api/v1/users')
+      .send({
+        firstName: 'Concurrent',
+        lastName: 'Token',
+        email: 'concurrent-token@northstar.test',
+        roleIds: [viewerRole.id],
+      })
+      .expect(201);
+    const invitationToken = tokenFromLastEmail();
+    const acceptanceBody = {
+      token: invitationToken,
+      newPassword: 'ConcurrentPassword123!',
+      passwordConfirmation: 'ConcurrentPassword123!',
+    };
+    const acceptanceResults = await Promise.all([
+      request(app.getHttpServer())
+        .post('/api/v1/auth/invitations/accept')
+        .send(acceptanceBody),
+      request(app.getHttpServer())
+        .post('/api/v1/auth/invitations/accept')
+        .send(acceptanceBody),
+    ]);
+    expect(acceptanceResults.map((result) => result.status).sort()).toEqual([
+      200, 409,
+    ]);
+    await request(app.getHttpServer())
+      .post('/api/v1/auth/invitations/inspect')
+      .send({ token: invitationToken })
+      .expect(200)
+      .expect(({ body }) => expect(body.state).toBe('used'));
+
+    await request(app.getHttpServer())
+      .post('/api/v1/auth/password/forgot')
+      .send({
+        organizationSlug: 'northstar-test',
+        email: 'concurrent-token@northstar.test',
+      })
+      .expect(202);
+    const resetToken = tokenFromLastEmail();
+    const resetBody = {
+      token: resetToken,
+      newPassword: 'ConcurrentPassword456!',
+      passwordConfirmation: 'ConcurrentPassword456!',
+    };
+    const resetResults = await Promise.all([
+      request(app.getHttpServer())
+        .post('/api/v1/auth/password/reset')
+        .send(resetBody),
+      request(app.getHttpServer())
+        .post('/api/v1/auth/password/reset')
+        .send(resetBody),
+    ]);
+    expect(resetResults.map((result) => result.status).sort()).toEqual([
+      200, 409,
+    ]);
+  });
+
+  it('performs non-enumerating password recovery and invalidates old credentials', async () => {
+    const genericUnknown = await request(app.getHttpServer())
+      .post('/api/v1/auth/password/forgot')
+      .send({
+        organizationSlug: 'northstar-test',
+        email: 'unknown@northstar.test',
+      })
+      .expect(202);
+    const genericKnown = await request(app.getHttpServer())
+      .post('/api/v1/auth/password/forgot')
+      .send({
+        organizationSlug: 'northstar-test',
+        email: 'operator@northstar.test',
+      })
+      .expect(202);
+    expect(genericKnown.body).toEqual(genericUnknown.body);
+    const resetToken = tokenFromLastEmail();
+    await request(app.getHttpServer())
+      .post('/api/v1/auth/password/reset/inspect')
+      .send({ token: resetToken })
+      .expect(200)
+      .expect(({ body }) => expect(body.state).toBe('valid'));
+    await request(app.getHttpServer())
+      .post('/api/v1/auth/password/reset')
+      .send({
+        token: resetToken,
+        newPassword: 'OperatorPassword456!',
+        passwordConfirmation: 'OperatorPassword456!',
+      })
+      .expect(200);
+
+    await authenticated(operator).get('/api/v1/auth/me').expect(401);
+    await request(app.getHttpServer())
+      .post('/api/v1/auth/refresh')
+      .set('Cookie', operator.refreshCookie)
+      .expect(401);
+    await request(app.getHttpServer())
+      .post('/api/v1/auth/login')
+      .send({
+        organizationSlug: 'northstar-test',
+        email: 'operator@northstar.test',
+        password: 'OperatorPassword123!',
+      })
+      .expect(401);
+    await request(app.getHttpServer())
+      .post('/api/v1/auth/password/reset')
+      .send({
+        token: resetToken,
+        newPassword: 'AnotherPassword456!',
+        passwordConfirmation: 'AnotherPassword456!',
+      })
+      .expect(409);
+    operator = await login(
+      'northstar-test',
+      'operator@northstar.test',
+      'OperatorPassword456!',
+    );
+  });
+
+  it('lists only own sessions, revokes one, and requires login after password change', async () => {
+    const otherBrowser = await login(
+      'northstar-test',
+      'operator@northstar.test',
+      'OperatorPassword456!',
+    );
+    const listed = await request(app.getHttpServer())
+      .get('/api/v1/auth/sessions')
+      .set('Authorization', `Bearer ${operator.accessToken}`)
+      .set('Cookie', operator.refreshCookie)
+      .expect(200);
+    expect(listed.body.length).toBeGreaterThanOrEqual(2);
+    expect(
+      listed.body.every(
+        (session: Record<string, unknown>) =>
+          !('tokenHash' in session) && !('familyId' in session),
+      ),
+    ).toBe(true);
+    const other = listed.body.find(
+      (session: { current: boolean; revokedAt: string | null }) =>
+        !session.current && !session.revokedAt,
+    );
+    await authenticated(operator)
+      .delete(`/api/v1/auth/sessions/${other.id}`)
+      .expect(200)
+      .expect(({ body }) => expect(body.currentSessionRevoked).toBe(false));
+    await request(app.getHttpServer())
+      .post('/api/v1/auth/refresh')
+      .set('Cookie', otherBrowser.refreshCookie)
+      .expect(401);
+
+    const current = listed.body.find(
+      (session: { current: boolean }) => session.current,
+    );
+    await request(app.getHttpServer())
+      .delete(`/api/v1/auth/sessions/${current.id}`)
+      .set('Authorization', `Bearer ${operator.accessToken}`)
+      .set('Cookie', operator.refreshCookie)
+      .expect(200)
+      .expect(({ body, headers }) => {
+        expect(body.currentSessionRevoked).toBe(true);
+        expect(headers['set-cookie']?.[0]).toContain('refresh_token=;');
+      });
+    await request(app.getHttpServer())
+      .post('/api/v1/auth/refresh')
+      .set('Cookie', operator.refreshCookie)
+      .expect(401);
+
+    await authenticated(operator)
+      .post('/api/v1/auth/password/change')
+      .send({
+        currentPassword: 'OperatorPassword456!',
+        newPassword: 'OperatorPassword789!',
+        passwordConfirmation: 'OperatorPassword789!',
+      })
+      .expect(204);
+    await authenticated(operator).get('/api/v1/auth/me').expect(401);
+    await request(app.getHttpServer())
+      .post('/api/v1/auth/login')
+      .send({
+        organizationSlug: 'northstar-test',
+        email: 'operator@northstar.test',
+        password: 'OperatorPassword456!',
+      })
+      .expect(401);
+    operator = await login(
+      'northstar-test',
+      'operator@northstar.test',
+      'OperatorPassword789!',
+    );
+    await authenticated(operator)
+      .post('/api/v1/auth/sessions/revoke-all')
+      .expect(204);
+    await authenticated(operator).get('/api/v1/auth/me').expect(401);
+    await request(app.getHttpServer())
+      .post('/api/v1/auth/refresh')
+      .set('Cookie', operator.refreshCookie)
+      .expect(401);
+    operator = await login(
+      'northstar-test',
+      'operator@northstar.test',
+      'OperatorPassword789!',
+    );
+  });
+
+  it('enforces account invalidation and last-administrator invariants in the API', async () => {
+    await authenticated(northstar)
+      .patch(`/api/v1/users/${northstar.id}`)
+      .send({ status: 'disabled' })
+      .expect(409);
+    const roles = await authenticated(northstar)
+      .get('/api/v1/roles')
+      .expect(200);
+    const operatorRole = roles.body.find(
+      (role: { name: string }) => role.name === 'Operator',
+    );
+    await authenticated(northstar)
+      .put(`/api/v1/users/${northstar.id}/roles`)
+      .send({ roleIds: [operatorRole.id] })
+      .expect(409);
+
+    await authenticated(northstar)
+      .patch(`/api/v1/users/${operator.id}`)
+      .send({ status: 'disabled' })
+      .expect(200);
+    await authenticated(operator).get('/api/v1/auth/me').expect(401);
+    await request(app.getHttpServer())
+      .post('/api/v1/auth/refresh')
+      .set('Cookie', operator.refreshCookie)
+      .expect(401);
+  });
+
+  it('persists safe delivery and audit evidence without token-bearing content', async () => {
+    const database = app.get(DataSource);
+    const deliveries = await database.getRepository(EmailDelivery).find();
+    expect(deliveries.length).toBeGreaterThan(0);
+    expect(
+      deliveries.every(
+        (delivery) =>
+          !('html' in delivery) &&
+          !('text' in delivery) &&
+          !('token' in delivery) &&
+          !('url' in delivery),
+      ),
+    ).toBe(true);
+
+    const audits = await database.getRepository(AuditLog).find();
+    const actions = new Set(audits.map((audit) => audit.action));
+    for (const action of [
+      'user.invited',
+      'user.invitation_sent',
+      'user.invitation_send_failed',
+      'user.invitation_resent',
+      'user.invitation_revoked',
+      'user.invitation_accepted',
+      'auth.password_reset_requested',
+      'auth.password_reset_completed',
+      'auth.password_changed',
+      'auth.session_revoked',
+      'auth.sessions_revoked_all',
+      'auth.refresh_replay_detected',
+      'user.disabled',
+    ]) {
+      expect(actions).toContain(action);
+    }
+    const contexts = JSON.stringify(audits.map((audit) => audit.context));
+    expect(contexts).not.toContain('OperatorPassword');
+    expect(contexts).not.toContain('#token=');
+    expect(contexts).not.toMatch(/\$argon2/i);
+  });
+
   function authenticated(session: Session) {
     const token = 'Bearer ' + session.accessToken;
     return {
@@ -833,5 +1243,112 @@ describe('Consultation platform vertical slice (e2e)', () => {
       accessToken: response.body.accessToken as string,
       refreshCookie: cookies[0].split(';')[0],
     };
+  }
+
+  async function inviteAndActivate(
+    administrator: Session,
+    firstName: string,
+    lastName: string,
+    email: string,
+    roleName: string,
+    password: string,
+  ) {
+    const roles = await authenticated(administrator)
+      .get('/api/v1/roles')
+      .expect(200);
+    const role = roles.body.find(
+      (candidate: { name: string }) => candidate.name === roleName,
+    );
+    const created = await authenticated(administrator)
+      .post('/api/v1/users')
+      .send({ firstName, lastName, email, roleIds: [role.id] })
+      .expect(201);
+    const delivery = fakeEmail.deliveries.at(-1);
+    const match = delivery?.html.match(/#token=([^"&<]+)/);
+    expect(match?.[1]).toBeTruthy();
+    const token = decodeURIComponent(match![1]);
+    await request(app.getHttpServer())
+      .post('/api/v1/auth/invitations/inspect')
+      .send({ token })
+      .expect(200)
+      .expect((response) => expect(response.body.state).toBe('valid'));
+    await request(app.getHttpServer())
+      .post('/api/v1/auth/invitations/accept')
+      .send({
+        token,
+        newPassword: password,
+        passwordConfirmation: password,
+      })
+      .expect(200);
+    return created.body as { id: string };
+  }
+
+  function tokenFromLastEmail() {
+    const delivery = fakeEmail.deliveries.at(-1);
+    const match = delivery?.html.match(/#token=([^"&<]+)/);
+    expect(match?.[1]).toBeTruthy();
+    return decodeURIComponent(match![1]);
+  }
+
+  function gatewayUrl(suffix = '') {
+    const address = app.getHttpServer().address() as AddressInfo;
+    return `ws://127.0.0.1:${address.port}/device-gateway${suffix}`;
+  }
+
+  function openGateway(suffix = '', options?: ClientOptions) {
+    return new Promise<{
+      socket: WebSocket;
+      ready: Record<string, unknown>;
+    }>((resolve, reject) => {
+      const socket = new WebSocket(gatewayUrl(suffix), options);
+      socket.once('error', reject);
+      socket.once('message', (raw) => {
+        resolve({
+          socket,
+          ready: JSON.parse(gatewayMessageText(raw)) as Record<string, unknown>,
+        });
+      });
+    });
+  }
+
+  function nextGatewayMessage(socket: WebSocket) {
+    return new Promise<Record<string, unknown>>((resolve, reject) => {
+      socket.once('error', reject);
+      socket.once('message', (raw) =>
+        resolve(JSON.parse(gatewayMessageText(raw)) as Record<string, unknown>),
+      );
+    });
+  }
+
+  function expectGatewayRejected() {
+    return new Promise<void>((resolve, reject) => {
+      const socket = new WebSocket(gatewayUrl());
+      socket.once('unexpected-response', (_request, response) => {
+        try {
+          expect(response.statusCode).toBe(401);
+          response.once('end', resolve);
+          response.resume();
+        } catch (error) {
+          reject(error instanceof Error ? error : new Error(String(error)));
+        }
+      });
+      socket.once('open', () =>
+        reject(new Error('Gateway unexpectedly opened')),
+      );
+      socket.once('error', () => undefined);
+    });
+  }
+
+  function closeGateway(socket: WebSocket) {
+    return new Promise<void>((resolve) => {
+      socket.once('close', () => resolve());
+      socket.close();
+    });
+  }
+
+  function gatewayMessageText(raw: RawData) {
+    if (Buffer.isBuffer(raw)) return raw.toString('utf8');
+    if (Array.isArray(raw)) return Buffer.concat(raw).toString('utf8');
+    return Buffer.from(raw).toString('utf8');
   }
 });

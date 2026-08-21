@@ -17,6 +17,10 @@ export class RefreshSession {
   @Column('uuid')
   userId!: string;
 
+  @Index()
+  @Column({ type: 'uuid', nullable: true })
+  familyId!: string | null;
+
   @ManyToOne(() => User, { onDelete: 'CASCADE' })
   user!: User;
 
