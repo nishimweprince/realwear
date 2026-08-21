@@ -29,6 +29,7 @@ Because the platform handles personally identifiable information (PII), the real
 
 - Formal HIPAA / GDPR certification (design leaves room, but certification is out of scope).
 - Native RealWear device app and Hippo-style remote camera control (later phase, specced in Phase 3).
+- Platform-level super admin: tenant provisioning, suspension, and cross-tenant support access (later phase, specced in Phase 4).
 - Device-initiated (outbound-from-headset) calling. v1 is portal-initiated only.
 - EHR / FHIR integration, billing, and SSO / OIDC federation.
 - Horizontal scaling and multi-region media. v1 is single-host.
@@ -37,9 +38,10 @@ Because the platform handles personally identifiable information (PII), the real
 
 1. **Separate the control plane from the media plane.** The NestJS backend never carries audio or video bytes. It creates rooms, mints access tokens, receives webhooks, and records metadata. Media rides a dedicated media server (SFU) plus TURN/STUN.
 2. **The media provider is a swappable adapter.** All code depends on a `MediaProvider` interface, not on a concrete vendor. v1 targets self-hosted LiveKit. A Pexip adapter can be added later for enterprise deployments without touching business logic.
-3. **Multi-tenant by row scoping.** Shared schema, every tenant-owned row carries `organizationId`, and access is enforced centrally so a query can never cross tenant boundaries by accident.
+3. **Multi-tenant by row scoping.** Shared schema, every tenant-owned row carries `organizationId`, and access is enforced centrally so a query can never cross tenant boundaries by accident. The only sanctioned way across a tenant boundary is the Phase 4 platform plane: a separate identity holding an explicit, expiring, reason-coded grant, never a bigger role inside a tenant.
 4. **Files live in Cloudinary, not Postgres.** All uploaded or generated files in v1, including screenshots and recordings, use Cloudinary. Assets use the `authenticated` delivery type; Postgres stores Cloudinary identifiers and metadata, never file bytes, API secrets, upload signatures, or durable delivery URLs.
 5. **History and audit are distinct.** Call history is a business record. The audit log is an append-only compliance record of who accessed what.
+6. **Do not use database migrations.** TypeORM entity metadata is the schema source of truth. No migration directory, migration file, generator, runner, or revert workflow may be added in this or any future phase. Development and test may synchronize automatically; every shared or production deployment must preview the entity diff, back up PostgreSQL, and run the explicit schema-sync command once before the API and worker start. Runtime `synchronize` remains disabled in production.
 
 ### High-level architecture
 
@@ -84,7 +86,7 @@ flowchart TB
 ### Backend (Phase 1)
 
 - **NestJS** (modular, dependency-injected).
-- **TypeORM** with **PostgreSQL**, migrations enabled (no `synchronize` in any shared environment).
+- **TypeORM** with **PostgreSQL**, using entity metadata plus the explicit `db:schema:log` and `db:schema:sync` deployment workflow defined above; migrations are prohibited.
 - **@nestjs/config** for env config, **class-validator** / **class-transformer** for DTO validation.
 - **@nestjs/jwt** + Passport for auth, **argon2** (or bcrypt) for password hashing.
 - **@nestjs/swagger** for OpenAPI docs.
@@ -109,11 +111,12 @@ flowchart TB
 
 ## 5. Phased roadmap
 
-| Phase       | Theme                     | Delivers                                                                                                                                                     |
-| ----------- | ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| **Phase 1** | Control plane             | Backend + web portal: orgs, users, RBAC, contacts, groups, devices, auth, audit. Call/asset schema stubbed.                                                  |
-| **Phase 2** | Communication             | Media adapter + LiveKit, multi-party portal-initiated calls, presence, participant logging via webhooks, screenshots, configurable recording, asset gallery. |
-| **Phase 3** | RealWear + remote control | Native headset app, device pairing/provisioning, presence from devices, observer-controlled camera (zoom, flashlight, record).                               |
+| Phase       | Theme                     | Delivers                                                                                                                                                          |
+| ----------- | ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Phase 1** | Control plane             | Backend + web portal: orgs, users, RBAC, contacts, groups, devices, auth, audit. Call/asset schema stubbed.                                                       |
+| **Phase 2** | Communication             | Media adapter + LiveKit, multi-party portal-initiated calls, presence, participant logging via webhooks, screenshots, configurable recording, asset gallery.      |
+| **Phase 3** | RealWear + remote control | Native headset app, device pairing/provisioning, presence from devices, observer-controlled camera (zoom, flashlight, record).                                    |
+| **Phase 4** | Platform administration   | Super admin plane: separate platform identity, tenant provisioning/suspension/deletion, quotas and usage, time-boxed cross-tenant support access, platform audit. |
 
 ---
 
@@ -158,7 +161,7 @@ All entities share a base of `id` (uuid), `createdAt`, `updatedAt`, and a soft-d
 
 **Permission** (global catalog, not tenant-scoped)
 
-- `key` (e.g. `contact.create`), `description`, `resource`, `action`. Seeded via migration.
+- `key` (e.g. `contact.create`), `description`, `resource`, `action`. Created and maintained by the idempotent seed.
 
 **Role**
 
@@ -226,6 +229,7 @@ Suggested starter roles:
 - A request-scoped `TenantContext` provider holds `organizationId`.
 - A **TenantGuard** rejects any request whose target resource `organizationId` does not match the context.
 - Repository access goes through a thin base repository (or a TypeORM subscriber) that auto-injects `organizationId` into `where` clauses and `insert` values, so cross-tenant leakage is structurally hard.
+- There is deliberately no permission that reads across tenants. The Phase 4 platform plane reaches tenant data only by populating this same context with one target organization under an expiring grant (Section 22), so the auto-injection above still applies to every query.
 
 ## 9. Backend module structure (NestJS)
 
@@ -246,6 +250,7 @@ src/
   audit/             # audit interceptor + query API
   health/            # liveness/readiness
   media/             # MediaProvider interface + adapters (P2)
+  platform/          # platform identity, tenant lifecycle, support sessions (P4)
 ```
 
 Cross-cutting pieces:
@@ -267,6 +272,7 @@ REST, JSON, versioned under `/api/v1`. All list endpoints support `?page&pageSiz
 **Organizations**
 
 - `POST /organizations` (onboard), `GET /organizations/current`, `PATCH /organizations/current`.
+- `POST /organizations` is unauthenticated self-serve onboarding in Phases 1-3. Phase 4 moves tenant creation behind the platform plane (Section 21); treat the open endpoint as a prototype affordance, not a shipping one.
 
 **Users**
 
@@ -434,7 +440,7 @@ stateDiagram-v2
 
 # PHASE 3: RealWear Device and Remote Control (Later)
 
-Specced for completeness, not built in v1.
+Specced for completeness, not built in v1. The runtime/security design is in [`docs/phase-3-architecture.md`](docs/phase-3-architecture.md), and the two-pass visual design note is in [`docs/phase-3-design-note.md`](docs/phase-3-design-note.md). Those documents also move contact, device, and group call targets — described in Section 13 as Phase 2 — into Phase 3, matching what Phase 2 actually shipped.
 
 ## 18. Device app and provisioning
 
@@ -450,21 +456,142 @@ Specced for completeness, not built in v1.
 
 ---
 
-## 20. Deployment (v1, single Azure VM)
+# PHASE 4: Platform Administration (Super Admin)
+
+Phases 1-3 have no actor above `OrgAdmin`. Every permission in the catalog is a verb inside one tenant, tenant creation is an unauthenticated endpoint, and nothing in the system can answer "how many organizations are there" without a database session. Phase 4 adds the operator-side plane: the people who run the platform rather than use it.
+
+The governing constraint is that a super admin is precisely the actor who breaks the invariant in Section 8. So this phase does not add a larger role. It adds a **separate identity, a separate credential, a separate audit stream, and an explicit expiring grant per tenant** — because a permission key that reads across tenants would sit one misconfigured role assignment away from every customer's data.
+
+```mermaid
+erDiagram
+    PLATFORM_USER ||--o{ PLATFORM_USER_ROLE : assigned
+    PLATFORM_ROLE ||--o{ PLATFORM_USER_ROLE : to
+    PLATFORM_ROLE ||--o{ PLATFORM_ROLE_PERMISSION : grants
+    PLATFORM_PERMISSION ||--o{ PLATFORM_ROLE_PERMISSION : in
+    PLATFORM_USER ||--o{ SUPPORT_SESSION : opens
+    ORGANIZATION ||--o{ SUPPORT_SESSION : targets
+    PLATFORM_USER ||--o{ PLATFORM_AUDIT_LOG : records
+    ORGANIZATION ||--o{ TENANT_PLAN : constrained_by
+```
+
+## 20. Platform identity
+
+### 20.1 A separate table, not a flag
+
+**PlatformUser** carries no `organizationId`.
+
+- `email` (globally unique), `passwordHash`, `firstName`, `lastName`, `status` (`invited` | `active` | `disabled`), `mfaEnrolledAt`, `lastLoginAt`, `disabledReason`.
+
+It is a distinct table from `User` for two reasons. A boolean like `isSuperAdmin` on `User` would make escalation a single-column write reachable from any tenant-scoped user update path. And the repository layer from Section 8 auto-injects `organizationId`, so a tenant query can never accidentally return a platform identity that has no such column.
+
+**PlatformRole**, **PlatformPermission**, **PlatformRolePermission**, **PlatformUserRole** mirror the Phase 1 RBAC shape with a separate catalog:
+
+`tenant.read`, `tenant.create`, `tenant.update`, `tenant.suspend`, `tenant.delete`, `tenant.usage.read`, `support.session.open`, `support.session.approve`, `support.session.revoke`, `platform.user.manage`, `platform.role.manage`, `platform.audit.read`, `platform.metrics.read`.
+
+The two catalogs never merge. `OrgAdmin`'s "everything within the org" therefore cannot grow a platform verb, and a platform role cannot express `contact.read`.
+
+| Platform role   | Permissions summary                                                                                  |
+| --------------- | ---------------------------------------------------------------------------------------------------- |
+| PlatformOwner   | Everything, including platform user management, tenant deletion, and support-session approval.       |
+| PlatformSupport | Read tenants and usage, open read-only support sessions, read platform audit. No delete, no approve. |
+| PlatformAuditor | Read-only: platform audit, metrics, tenant list. Opens no sessions.                                  |
+
+### 20.2 Credential separation
+
+- Platform login is its own route (`POST /platform/auth/login`) signing tokens with a dedicated `PLATFORM_JWT_SECRET` and `aud: platform`.
+- The tenant `PermissionsGuard` rejects any token whose audience is `platform`, and the platform guard rejects tenant tokens. A platform JWT can never satisfy `@RequirePermissions('contact.read')`; the only path to tenant data is Section 22.
+- MFA enrolment is required before a `PlatformUser` reaches `active`. Access tokens are shorter-lived than tenant tokens (suggested 5 minutes) and refresh is bound to the originating IP where deployment allows.
+- One break-glass owner credential is held offline, excluded from routine use, and alerts on every login.
+
+## 21. Tenant lifecycle
+
+Tenant creation moves off the public endpoint in Section 10 and into the platform plane. Self-serve signup, if wanted later, becomes an invite-token flow rather than an open `POST`.
+
+**TenantPlan** constrains a tenant: `organizationId`, `seats`, `concurrentCalls`, `storageBytes`, `retentionDaysMax`, `mediaMinutesPerMonth`. Limits are enforced where the resource is created — user invitation, room creation, asset finalization — not only reported after the fact.
+
+| Transition     | Effect                                                                                                                                                                                                                         |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **Create**     | Provisions the organization, seeds its roles from the catalog, and creates the first `OrgAdmin` invitation. Idempotent by slug.                                                                                                |
+| **Suspend**    | `Organization.status = suspended`. Tenant logins fail with a distinct `organization_suspended` code, refresh sessions are revoked, and the media provider refuses new rooms and tokens. Data and files are retained untouched. |
+| **Reactivate** | Restores `active`. No data migration, because suspension never deleted anything.                                                                                                                                               |
+| **Delete**     | Soft-deletes and schedules a purge after a grace window (suggested 30 days). Requires the two-person rule in Section 22.3.                                                                                                     |
+| **Purge**      | Ends live rooms, deletes Cloudinary assets by `providerAssetId`, verifies each deletion, then removes rows. Irreversible, idempotent, and resumable after partial failure.                                                     |
+
+Suspension must be checked at authentication, at media-token issue, and at asset access, not only in the portal, so a suspended tenant cannot keep using an already-issued token to start work.
+
+## 22. Cross-tenant access is a grant, not a role
+
+### 22.1 SupportSession
+
+**SupportSession** is the only mechanism by which a platform identity reads tenant rows.
+
+- `platformUserId`, `organizationId`, `reason` (required free text plus a coded category), `scope` (`read` | `read_write`), `approvedByPlatformUserId` (nullable), `expiresAt`, `revokedAt`, `createdAt`.
+- Sessions are short by default (suggested 60 minutes) and expire on their own. There is no indefinite session.
+- Opening one is itself an audited event, visible to the tenant.
+
+### 22.2 How it reaches the data
+
+The session does **not** disable the tenant guard. It populates `TenantContext.organizationId` with the session's single target organization, so the auto-injecting repository behaves exactly as it does for a tenant user, and there is still no query path that returns rows from two tenants at once. Platform-wide numbers come from dedicated aggregate queries in the `platform/` module that return counts and totals, never tenant row content.
+
+Every request carrying a session is tagged with its id, and writes are rejected unless `scope` is `read_write`.
+
+### 22.3 Limits that hold even for an owner
+
+- **Consultation media is out of reach by default.** A platform identity may read `CallAsset` metadata, but `asset.download` is a tenant permission and platform tokens do not satisfy it. Reading a customer's screenshots or recordings requires a separate, tenant-approved grant that is logged in both audit streams. Running the platform does not mean watching the consultations.
+- **`read_write` requires two people.** A second `PlatformUser` holding `support.session.approve` must approve before a writing session activates, and the approver cannot be the requester.
+- **The tenant can see it.** Every support session and every read performed under it writes to the tenant's own `AuditLog` as well as the platform log, so a customer can answer "did anyone at the vendor look at our data" from their own audit screen.
+
+### 22.4 PlatformAuditLog
+
+Append-only, separate from the tenant `AuditLog` because that table is org-scoped and readable by `OrgAdmin`.
+
+- `platformUserId`, `action`, `targetType`, `targetId`, `organizationId` (nullable, set when the action targets a tenant), `supportSessionId` (nullable), `ip`, `userAgent`, `context` (jsonb), `createdAt`.
+- Records platform authentication, tenant lifecycle transitions, plan changes, session open/approve/revoke, and every read performed under a session. No update, no delete, and no purge on tenant deletion — the record that a tenant existed and who touched it outlives the tenant.
+
+## 23. Platform console
+
+A separate surface, not a hidden section of the tenant portal. It mounts under its own route namespace (`/platform`, ideally its own hostname), never inside the tenant shell, so no tenant session can render a platform control even in a broken state.
+
+**API surface**, versioned under `/api/v1/platform`:
+
+- **Auth**: `POST /platform/auth/login`, `/refresh`, `/logout`, `GET /platform/auth/me`.
+- **Tenants**: `GET /platform/tenants`, `POST /platform/tenants`, `GET /platform/tenants/:id`, `PATCH /platform/tenants/:id`, `POST /platform/tenants/:id/suspend`, `POST /platform/tenants/:id/reactivate`, `DELETE /platform/tenants/:id`, `GET /platform/tenants/:id/usage`.
+- **Support sessions**: `GET /platform/support-sessions`, `POST /platform/support-sessions`, `POST /platform/support-sessions/:id/approve`, `POST /platform/support-sessions/:id/revoke`.
+- **Platform users**: `GET /platform/users`, `POST /platform/users`, `PATCH /platform/users/:id`, `PUT /platform/users/:id/roles`.
+- **Observability**: `GET /platform/metrics`, `GET /platform/operations`, `GET /platform/audit`.
+
+Screens: platform login (MFA), tenant list and detail with lifecycle actions, plan and quota editor, support-session console with the reason prompt and live expiry, platform user and role management, operations view (ingestion backlog, retention job status, media/asset provider health), and the platform audit viewer. All of it reuses the Phase 1 `DataTable`, field wrappers, and `CrudPage` pattern; the permission-aware UI reads platform permissions rather than tenant ones.
+
+Aggregate metrics are counts and totals per tenant — active users, calls, media minutes, storage, failed ingestions — deliberately not samples of tenant content.
+
+## 24. Open questions to resolve before Phase 4
+
+1. Does self-serve onboarding survive at all, or does every tenant get created by the platform team? The answer decides whether `POST /organizations` is deleted or converted to an invite-token flow.
+2. Is the platform console a route on the same deployment or a separate host with its own TLS name and network policy? A separate host is stronger and costs an extra certificate and proxy rule.
+3. Should support sessions require tenant-side approval before activation, not just tenant-side visibility after the fact? Stronger for trust, worse for a 2am incident.
+4. Where do billing and plan enforcement live if a payment provider enters later — inside `TenantPlan`, or synchronized from an external system of record?
+5. Retention of `PlatformAuditLog` and whether it is exported to a write-once store outside the application database.
+
+---
+
+## 25. Deployment (v1, single Azure VM)
 
 - One VM, Docker Compose, reverse proxy (**Caddy** or nginx) terminating TLS via Let's Encrypt.
 - Services: `api` (NestJS), `worker` (background jobs), `postgres`, and `web` (built React static assets served by the proxy). Cloudinary is external; there is no MinIO service in v1.
 - Phase 2 adds: `livekit`, `redis` (required by self-hosted Egress), `coturn`, and `livekit-egress`, plus an encrypted, size-limited recording staging volume shared only by `livekit-egress` and `worker`. Open the media ports (UDP range for WebRTC, TURN ports) in the Azure network security group.
 - Secrets via environment / Azure Key Vault. Store `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, and `CLOUDINARY_API_SECRET` only in backend/worker configuration; expose only the cloud name where a browser integration requires it.
+- Phase 4 adds `PLATFORM_JWT_SECRET` (distinct from both tenant JWT secrets) and, preferably, a second TLS hostname for the platform console so the operator surface is separable at the proxy and the network policy.
 - Backups: scheduled `pg_dump`; Cloudinary asset backup/export and recovery procedures must be documented and tested separately because files are no longer on the VM.
 
-## 21. Security posture (prototype)
+## 26. Security posture (prototype)
 
 Included in v1: TLS everywhere, hashed passwords (argon2), JWT with short-lived access + refresh rotation, RBAC enforcement, tenant scoping, audit log, encrypted VM disks and recording staging volume, authenticated Cloudinary assets with permission-checked signed access, upload-result verification, recording indicator + consent flag.
 
+Phase 4 adds: platform identity separated from tenant identity by table and token audience, mandatory MFA for platform users, cross-tenant access only through expiring reason-coded grants, a two-person rule for writing into a tenant, an append-only platform audit stream, and tenant-visible records of every support access. Consultation media stays outside the platform identity's default reach.
+
 Deferred (documented, not certified): formal HIPAA/GDPR controls, BAAs/DPAs with Azure and Cloudinary, confirmation that the selected Cloudinary plan and product environment meet required security and data-residency obligations, end-to-end encryption of media, penetration testing, SSO/OIDC, and data-residency guarantees. Do not place production health data in Cloudinary until that vendor review is complete.
 
-## 22. Open questions to resolve before Phase 2
+## 27. Open questions to resolve before Phase 2
 
 1. Confirm LiveKit as the media provider, or evaluate Pexip if enterprise/EHR interop is a near-term goal.
 2. Confirm Cloudinary account/plan constraints for maximum recording size, video duration, authenticated delivery, backup/export, region, and expected bandwidth before implementing Phase 2 recording.
@@ -476,7 +603,7 @@ Deferred (documented, not certified): formal HIPAA/GDPR controls, BAAs/DPAs with
 
 ## Appendix A: suggested build order for Phase 1
 
-1. Project scaffolding (NestJS + config + Postgres + migrations; Vite + shadcn + query client).
+1. Project scaffolding (NestJS + config + Postgres + explicit entity-schema sync; Vite + shadcn + query client). Do not create migrations.
 2. Auth + User + Organization + tenant context and guards.
 3. RBAC (permissions seed, roles, role-permission, user-role) + PermissionsGuard.
 4. Reusable frontend `DataTable`, RHF field wrappers, `CrudPage` pattern.

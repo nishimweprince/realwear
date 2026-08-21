@@ -29,6 +29,7 @@ import { AssetGallery } from "./asset-gallery";
 import { DevicePreflight, type DeviceSelection } from "./device-preflight";
 import { FakeCallStage } from "./fake-call-stage";
 import { LiveKitCallStage } from "./livekit-call-stage";
+import { ControlCustodyPanel } from "./control-custody-panel";
 
 export function ConsultationRoomPage() {
   const { id } = useParams();
@@ -355,6 +356,13 @@ export function ConsultationRoomPage() {
                 icon={call.data.recordingMode === "full" ? Radio : ImageIcon}
                 label="Capture"
                 value={call.data.recordingMode}
+              />
+            </div>
+            <div className="border-t border-[#e1e8ed] pt-4">
+              <ControlCustodyPanel
+                callId={id!}
+                participants={participants.data ?? []}
+                onCapture={() => capture.mutate()}
               />
             </div>
             <div className="border-t border-[#e1e8ed] pt-4">

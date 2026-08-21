@@ -31,6 +31,9 @@ export class EnvironmentVariables {
   JWT_REFRESH_SECRET!: string;
 
   @IsString()
+  DEVICE_JWT_SECRET!: string;
+
+  @IsString()
   JWT_ACCESS_TTL = '15m';
 
   @IsString()
@@ -89,6 +92,31 @@ export class EnvironmentVariables {
   CALL_INVITATION_TTL_SECONDS = 900;
 
   @IsInt()
+  @Min(60)
+  @Type(() => Number)
+  DEVICE_PROVISIONING_CODE_TTL_SECONDS = 900;
+
+  @IsInt()
+  @Min(60)
+  @Type(() => Number)
+  DEVICE_ACCESS_TTL_SECONDS = 900;
+
+  @IsInt()
+  @Min(5)
+  @Type(() => Number)
+  DEVICE_HEARTBEAT_INTERVAL_SECONDS = 30;
+
+  @IsInt()
+  @Min(15)
+  @Type(() => Number)
+  DEVICE_OFFLINE_AFTER_SECONDS = 90;
+
+  @IsInt()
+  @Min(60)
+  @Type(() => Number)
+  CONTROL_GRANT_TTL_SECONDS = 600;
+
+  @IsInt()
   @Min(1024)
   @Type(() => Number)
   SCREENSHOT_MAX_BYTES = 10_485_760;
@@ -134,9 +162,21 @@ export function validateEnvironment(config: Record<string, unknown>) {
     throw new Error(errors.toString());
   }
 
-  const secrets = [validated.JWT_ACCESS_SECRET, validated.JWT_REFRESH_SECRET];
+  const secrets = [
+    validated.JWT_ACCESS_SECRET,
+    validated.JWT_REFRESH_SECRET,
+    validated.DEVICE_JWT_SECRET,
+  ];
   if (secrets.some((secret) => secret.length < 32)) {
     throw new Error('JWT secrets must each contain at least 32 characters');
+  }
+  if (
+    validated.DEVICE_OFFLINE_AFTER_SECONDS <=
+    validated.DEVICE_HEARTBEAT_INTERVAL_SECONDS
+  ) {
+    throw new Error(
+      'DEVICE_OFFLINE_AFTER_SECONDS must exceed the heartbeat interval',
+    );
   }
 
   const cloudinaryValues = [

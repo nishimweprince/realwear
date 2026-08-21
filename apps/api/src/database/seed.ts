@@ -9,6 +9,7 @@ import {
   Contact,
   ContactGroup,
   Device,
+  DeviceCredential,
   DeviceStatus,
   DeviceType,
   Organization,
@@ -35,7 +36,59 @@ async function seed() {
       where: { slug: 'northstar' },
     });
     if (existing) {
-      process.stdout.write('Demo organization already exists: northstar\n');
+      // Keep the development seed useful after an ordered schema upgrade. This
+      // only refreshes the three system starter roles; custom roles stay intact.
+      const permissionsRepo = manager.getRepository(Permission);
+      await permissionsRepo.upsert(PERMISSION_CATALOG.map(describePermission), [
+        'key',
+      ]);
+      const permissionList = await permissionsRepo.find();
+      const byKey = new Map(
+        permissionList.map((permission) => [permission.key, permission]),
+      );
+      const rolesRepo = manager.getRepository(Role);
+      for (const [name, keys] of Object.entries(STARTER_ROLE_PERMISSIONS)) {
+        const role = await rolesRepo.findOne({
+          where: {
+            organizationId: existing.id,
+            name,
+            isSystem: true,
+          },
+          relations: { permissions: true },
+        });
+        if (role) {
+          role.permissions = keys.map((key) => byKey.get(key)!);
+          await rolesRepo.save(role);
+        }
+      }
+
+      const navigator = await manager.getRepository(Device).findOne({
+        where: {
+          organizationId: existing.id,
+          identifier: 'RW-NAV5-CEN-001',
+        },
+      });
+      if (navigator) {
+        const credentials = manager.getRepository(DeviceCredential);
+        const credential = await credentials.findOneBy({
+          deviceId: navigator.id,
+        });
+        if (!credential) {
+          await credentials.save({
+            organizationId: existing.id,
+            deviceId: navigator.id,
+            credentialHash: await argon2.hash(
+              process.env.DEMO_DEVICE_CREDENTIAL ??
+                'demo-headset-credential-change-me',
+            ),
+            capabilities: ['call', 'zoom', 'torch', 'capture'],
+            issuedAt: new Date(),
+            rotatedAt: null,
+            lastUsedAt: null,
+          });
+        }
+      }
+      process.stdout.write('Refreshed existing Northstar demo seed.\n');
       return;
     }
 
@@ -168,6 +221,18 @@ async function seed() {
       lastSeenAt: new Date(Date.now() - 2 * 60 * 60 * 1000),
       appVersion: '0.8.4',
     });
+    await manager.getRepository(DeviceCredential).save({
+      organizationId: organization.id,
+      deviceId: navigator.id,
+      credentialHash: await argon2.hash(
+        process.env.DEMO_DEVICE_CREDENTIAL ??
+          'demo-headset-credential-change-me',
+      ),
+      capabilities: ['call', 'zoom', 'torch', 'capture'],
+      issuedAt: new Date(),
+      rotatedAt: null,
+      lastUsedAt: null,
+    });
     await devices.save({
       organizationId: organization.id,
       contactId: devon.id,
@@ -194,6 +259,8 @@ async function seed() {
     const call = await manager.getRepository(Call).save({
       organizationId: organization.id,
       initiatedByUserId: operator.id,
+      initiatedByDeviceId: null,
+      context: {},
       mode: CallMode.Video,
       recordingMode: RecordingMode.Off,
       status: CallStatus.Ended,

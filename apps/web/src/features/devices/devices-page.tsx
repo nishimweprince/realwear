@@ -1,13 +1,27 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ColumnDef } from "@tanstack/react-table";
-import { Glasses, Globe2, Pencil, Plus, Trash2 } from "lucide-react";
-import { useMemo, useState } from "react";
+import {
+  Copy,
+  Glasses,
+  Globe2,
+  KeyRound,
+  Pencil,
+  Plus,
+  Trash2,
+  Unplug,
+} from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
 import { FormProvider, useForm } from "react-hook-form";
 import { z } from "zod";
 import { api, apiErrorMessage } from "../../api/client";
 import { usePageQuery } from "../../api/queries";
-import type { Contact, Device, PageResponse } from "../../api/types";
+import type {
+  Contact,
+  Device,
+  PageResponse,
+  ProvisioningCode,
+} from "../../api/types";
 import { DataTable } from "../../components/data-table/data-table";
 import { useTableState } from "../../components/data-table/use-table-state";
 import {
@@ -30,8 +44,6 @@ const deviceSchema = z.object({
   label: z.string().min(2, "Enter a device label"),
   type: z.enum(["realwear", "web", "mobile", "other"]),
   identifier: z.string().min(2, "Enter the hardware or endpoint identifier"),
-  status: z.enum(["unprovisioned", "online", "offline"]),
-  appVersion: z.string(),
 });
 type DeviceForm = z.infer<typeof deviceSchema>;
 
@@ -40,6 +52,10 @@ export function DevicesPage() {
   const [status, setStatus] = useState("");
   const [editing, setEditing] = useState<Device | null>(null);
   const [open, setOpen] = useState(false);
+  const [provisioning, setProvisioning] = useState<{
+    device: Device;
+    code: ProvisioningCode;
+  } | null>(null);
   const queryClient = useQueryClient();
   const devices = usePageQuery<Device>(
     "devices",
@@ -61,6 +77,24 @@ export function DevicesPage() {
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: ["devices"] });
       await queryClient.invalidateQueries({ queryKey: ["readiness"] });
+    },
+  });
+  const issueCode = useMutation({
+    mutationFn: async (device: Device) => ({
+      device,
+      code: (
+        await api.post<ProvisioningCode>(
+          `/devices/${device.id}/provisioning-codes`,
+          {},
+        )
+      ).data,
+    }),
+    onSuccess: setProvisioning,
+  });
+  const unpair = useMutation({
+    mutationFn: (id: string) => api.post(`/devices/${id}/unpair`),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ["devices"] });
     },
   });
   const columns = useMemo<ColumnDef<Device>[]>(
@@ -95,8 +129,17 @@ export function DevicesPage() {
       },
       {
         accessorKey: "status",
-        header: "Status",
-        cell: ({ getValue }) => <Badge>{String(getValue())}</Badge>,
+        header: "Presence",
+        cell: ({ row }) => (
+          <div>
+            <Badge>{presenceLabel(row.original)}</Badge>
+            {row.original.appVersion && (
+              <div className="mt-1 text-[10px] text-[#667987]">
+                App {row.original.appVersion}
+              </div>
+            )}
+          </div>
+        ),
       },
       {
         id: "contact",
@@ -105,21 +148,41 @@ export function DevicesPage() {
         cell: ({ row }) => row.original.contact?.displayName ?? "—",
       },
       {
-        accessorKey: "lastSeenAt",
-        header: "Last seen",
-        cell: ({ getValue }) => (
-          <span className="text-xs text-[#667987]">
-            {formatDate(getValue<string | null>())}
-          </span>
-        ),
-      },
-      {
         id: "actions",
         header: "Actions",
         enableSorting: false,
         enableHiding: false,
         cell: ({ row }) => (
           <div className="flex justify-end gap-1">
+            {row.original.status === "unprovisioned" ? (
+              <Can permission="device.provision">
+                <Button
+                  size="icon"
+                  variant="quiet"
+                  aria-label={`Pair ${row.original.label}`}
+                  onClick={() => issueCode.mutate(row.original)}
+                >
+                  <KeyRound size={16} />
+                </Button>
+              </Can>
+            ) : (
+              <Can permission="device.revoke">
+                <ConfirmationDialog
+                  trigger={
+                    <Button
+                      size="icon"
+                      variant="quiet"
+                      aria-label={`Unpair ${row.original.label}`}
+                    >
+                      <Unplug size={16} />
+                    </Button>
+                  }
+                  title="Unpair this headset?"
+                  description="Its credential stops working immediately, its live gateway session closes, and the headset returns to unprovisioned. Call history remains."
+                  onConfirm={() => unpair.mutate(row.original.id)}
+                />
+              </Can>
+            )}
             <Can permission="device.update">
               <Button
                 size="icon"
@@ -153,7 +216,7 @@ export function DevicesPage() {
         ),
       },
     ],
-    [remove],
+    [issueCode, remove, unpair],
   );
 
   return (
@@ -217,7 +280,89 @@ export function DevicesPage() {
           }}
         />
       </Dialog>
+      <Dialog
+        open={Boolean(provisioning)}
+        onOpenChange={(next) => !next && setProvisioning(null)}
+      >
+        {provisioning && (
+          <ProvisioningCodeDialog
+            value={provisioning}
+            onRevoked={() => setProvisioning(null)}
+          />
+        )}
+      </Dialog>
     </div>
+  );
+}
+
+function presenceLabel(device: Device) {
+  if (device.status === "online") return "Online";
+  if (device.status === "unprovisioned") return "Unprovisioned";
+  return device.lastSeenAt
+    ? `Last seen ${formatDate(device.lastSeenAt)}`
+    : "Offline";
+}
+
+function ProvisioningCodeDialog({
+  value,
+  onRevoked,
+}: {
+  value: { device: Device; code: ProvisioningCode };
+  onRevoked: () => void;
+}) {
+  const [now, setNow] = useState(() => Date.now());
+  const revoke = useMutation({
+    mutationFn: () =>
+      api.delete(`/devices/${value.device.id}/provisioning-codes/current`),
+    onSuccess: onRevoked,
+  });
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, []);
+  const remaining = Math.max(
+    0,
+    Math.ceil((new Date(value.code.expiresAt).getTime() - now) / 1000),
+  );
+  return (
+    <DialogContent
+      title={`Pair ${value.device.label}`}
+      description="This code is shown once. Read it into the headset before it expires."
+    >
+      <div className="space-y-5 p-5">
+        <div className="rounded-lg border border-[#b9cedb] bg-[#f6f9fb] p-5 text-center">
+          <p className="equipment-label text-[#667987]">Provisioning code</p>
+          <p className="mt-3 font-mono text-4xl tracking-[.25em] text-[#173b57]">
+            {value.code.code.slice(0, 3)} {value.code.code.slice(3)}
+          </p>
+          <p className="mt-3 text-[12px] text-[#667987]" role="timer">
+            {remaining > 0
+              ? `Expires in ${Math.floor(remaining / 60)}:${String(remaining % 60).padStart(2, "0")}`
+              : "Expired — revoke this code and issue another."}
+          </p>
+        </div>
+        <div className="flex justify-between gap-2">
+          <Button
+            variant="secondary"
+            onClick={() => void navigator.clipboard.writeText(value.code.code)}
+          >
+            <Copy size={15} /> Copy code
+          </Button>
+          <Button
+            variant="danger"
+            disabled={revoke.isPending}
+            onClick={() => revoke.mutate()}
+          >
+            Revoke before use
+          </Button>
+        </div>
+        {revoke.isError && (
+          <p role="alert" className="text-[12px] text-[#874343]">
+            {apiErrorMessage(revoke.error)}
+          </p>
+        )}
+      </div>
+    </DialogContent>
   );
 }
 
@@ -237,8 +382,6 @@ function DeviceDialog({
       label: device?.label ?? "",
       type: device?.type ?? "realwear",
       identifier: device?.identifier ?? "",
-      status: device?.status ?? "unprovisioned",
-      appVersion: device?.appVersion ?? "",
     },
   });
   const save = useMutation({
@@ -265,27 +408,16 @@ function DeviceDialog({
             name="identifier"
             label="Hardware or endpoint identifier"
           />
-          <div className="grid gap-4 sm:grid-cols-2">
-            <SelectField<DeviceForm>
-              name="type"
-              label="Device type"
-              options={[
-                { value: "realwear", label: "RealWear" },
-                { value: "web", label: "Web" },
-                { value: "mobile", label: "Mobile" },
-                { value: "other", label: "Other" },
-              ]}
-            />
-            <SelectField<DeviceForm>
-              name="status"
-              label="Registry status"
-              options={[
-                { value: "unprovisioned", label: "Unprovisioned" },
-                { value: "online", label: "Online" },
-                { value: "offline", label: "Offline" },
-              ]}
-            />
-          </div>
+          <SelectField<DeviceForm>
+            name="type"
+            label="Device type"
+            options={[
+              { value: "realwear", label: "RealWear" },
+              { value: "web", label: "Web" },
+              { value: "mobile", label: "Mobile" },
+              { value: "other", label: "Other" },
+            ]}
+          />
           <ComboboxField<DeviceForm>
             name="contactId"
             label="Assigned contact"
@@ -295,11 +427,10 @@ function DeviceDialog({
               label: contact.displayName,
             }))}
           />
-          <TextField<DeviceForm>
-            name="appVersion"
-            label="App version"
-            description="Optional for unprovisioned devices."
-          />
+          <p className="rounded-lg border border-[#d7e1e8] bg-[#f6f9fb] p-3 text-[11px] leading-5 text-[#667987]">
+            Presence, last seen time, and app version are reported by the paired
+            endpoint and cannot be edited here.
+          </p>
           <FormError message={methods.formState.errors.root?.message} />
           <div className="flex justify-end border-t border-[#d7e1e8] pt-4">
             <Button type="submit" disabled={save.isPending}>

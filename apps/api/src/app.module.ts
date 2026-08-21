@@ -15,6 +15,8 @@ import { ContactsModule } from './contacts/contacts.module';
 import { validateEnvironment } from './config/environment';
 import { ENTITIES } from './database/entities';
 import { DevicesModule } from './devices/devices.module';
+import { DeviceGatewayModule } from './device-gateway/device-gateway.module';
+import { DeviceAuthGuard } from './device-gateway/device-auth.guard';
 import { HealthModule } from './health/health.module';
 import { JobsModule } from './jobs/jobs.module';
 import { OrganizationsModule } from './organizations/organizations.module';
@@ -40,6 +42,14 @@ import { UsersModule } from './users/users.module';
             'password',
             'temporaryPassword',
             'adminPassword',
+            'code',
+            'credential',
+            'accessToken',
+            'req.body.code',
+            'req.body.credential',
+            'res.body.code',
+            'res.body.credential',
+            'res.body.accessToken',
           ],
           censor: '[redacted]',
         },
@@ -51,7 +61,7 @@ import { UsersModule } from './users/users.module';
         type: 'postgres' as const,
         url: config.getOrThrow<string>('DATABASE_URL'),
         entities: ENTITIES,
-        synchronize: true,
+        synchronize: config.get<string>('NODE_ENV') !== 'production',
         logging:
           config.get<string>('NODE_ENV') === 'development' ? ['error'] : false,
       }),
@@ -65,6 +75,7 @@ import { UsersModule } from './users/users.module';
     ContactsModule,
     ContactGroupsModule,
     DevicesModule,
+    DeviceGatewayModule,
     CallsModule,
     AssetsModule,
     JobsModule,
@@ -72,6 +83,7 @@ import { UsersModule } from './users/users.module';
   ],
   providers: [
     { provide: APP_GUARD, useClass: JwtAuthGuard },
+    { provide: APP_GUARD, useClass: DeviceAuthGuard },
     { provide: APP_GUARD, useClass: PermissionsGuard },
     { provide: APP_INTERCEPTOR, useClass: AuditInterceptor },
   ],

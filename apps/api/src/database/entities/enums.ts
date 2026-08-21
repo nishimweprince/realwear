@@ -22,6 +22,20 @@ export enum DeviceStatus {
   Offline = 'offline',
 }
 
+export enum ControlGrantStatus {
+  Requested = 'requested',
+  Granted = 'granted',
+  Active = 'active',
+  Revoked = 'revoked',
+  Lapsed = 'lapsed',
+}
+
+export enum ControlAction {
+  Zoom = 'zoom',
+  Torch = 'torch',
+  Capture = 'capture',
+}
+
 export enum CallMode {
   Audio = 'audio',
   Video = 'video',

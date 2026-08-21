@@ -1,14 +1,15 @@
-# FIELDLINE Virtual Consultation Platform — Phase 2
+# FIELDLINE Virtual Consultation Platform — Phase 3
 
-Phase 2 is a working communication vertical slice: tenant-scoped portal users can initiate same-organization audio/video consultations, accept in-app invitations, connect through a provider-isolated LiveKit media plane, capture authenticated Cloudinary screenshots or full recordings, and review permission-gated evidence and authoritative participant history. The administrative control plane, RBAC, audit history, and all Phase 1 workflows remain intact.
+Phase 3 is a working headset and remote-control vertical slice: RealWear endpoints can be provisioned as separate device principals, report authoritative presence, ring and initiate consultations, join through LiveKit, and accept time-boxed camera instructions only after wearer approval. The portal adds concrete contact/group/device targets and an explicit control-custody rail while every Phase 1 and Phase 2 workflow remains intact.
 
-The source specification is [consultation-platform-spec.md](./consultation-platform-spec.md). Phase 2’s runtime/security design is in [docs/phase-2-architecture.md](./docs/phase-2-architecture.md), and its two-pass visual design note is in [docs/phase-2-design-note.md](./docs/phase-2-design-note.md).
+The source specification is [consultation-platform-spec.md](./consultation-platform-spec.md). Phase 2’s runtime/security design is in [docs/phase-2-architecture.md](./docs/phase-2-architecture.md), and its two-pass visual design note is in [docs/phase-2-design-note.md](./docs/phase-2-design-note.md). Phase 3 is defined by [docs/phase-3-architecture.md](./docs/phase-3-architecture.md), [docs/phase-3-design-note.md](./docs/phase-3-design-note.md), and [docs/phase-3-implementation-prompt.md](./docs/phase-3-implementation-prompt.md).
 
 ## Workspace
 
 ```text
 apps/api     NestJS control-plane API
 apps/web     React + Vite control panel
+apps/headset-android  Native voice-first RealWear reference client
 docs         design plan and implementation prompt
 screenshots  visual QA evidence
 ```
@@ -37,7 +38,8 @@ Prerequisites for the fast deterministic path: Node.js 22+, npm 11+, and Postgre
 3. Apply the schema and create demo data.
 
    ```bash
-   npm run db:migration:run
+   npm run db:schema:log
+   npm run db:schema:sync
    npm run db:seed
    ```
 
@@ -76,12 +78,16 @@ Password:  ChangeMe123!
 | ---------------------------------------------------------------------- | ---------- | ------------------------------------------------------ |
 | `DATABASE_URL`, `REDIS_URL`                                            | API/worker | PostgreSQL authority and LiveKit/worker coordination   |
 | `JWT_ACCESS_SECRET`, `JWT_REFRESH_SECRET`                              | API        | Distinct secrets of at least 32 characters             |
+| `DEVICE_JWT_SECRET`                                                    | API        | Dedicated device-principal signing secret              |
 | `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET` | API/worker | Sole durable asset provider and signing credentials    |
 | `MEDIA_PROVIDER`                                                       | API        | `fake` for deterministic development/test or `livekit` |
 | `LIVEKIT_API_URL`, `LIVEKIT_WS_URL`                                    | API        | Internal server API and public browser signaling URLs  |
 | `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET`                                | API/Egress | Room API, token, and default webhook signing pair      |
 | `LIVEKIT_WEBHOOK_KEY`, `LIVEKIT_WEBHOOK_SECRET`                        | API        | Optional dedicated webhook verification pair           |
 | `LIVEKIT_TOKEN_TTL_SECONDS`, `CALL_INVITATION_TTL_SECONDS`             | API        | Short-lived room grant and invitation lifetimes        |
+| `DEVICE_PROVISIONING_CODE_TTL_SECONDS`, `DEVICE_ACCESS_TTL_SECONDS`    | API        | One-time pairing and device access-token lifetimes     |
+| `DEVICE_HEARTBEAT_INTERVAL_SECONDS`, `DEVICE_OFFLINE_AFTER_SECONDS`    | API/worker | Gateway heartbeat cadence and presence staleness       |
+| `CONTROL_GRANT_TTL_SECONDS`                                            | API/worker | Wearer-granted camera custody lifetime                 |
 | `SCREENSHOT_MAX_BYTES`                                                 | API        | Maximum verified screenshot upload response size       |
 | `RECORDING_STAGING_DIR`, `RECORDING_EGRESS_MOUNT_PATH`                 | Worker/API | Derived worker path and Egress-visible mount path      |
 | `RECORDING_UPLOAD_CHUNK_BYTES`, `RECORDING_MAX_ATTEMPTS`               | Worker     | Chunked Cloudinary upload and retry policy             |
@@ -105,19 +111,19 @@ LiveKit webhooks—not browser claims—drive participant sessions and call acti
 
 ## Commands
 
-| Command                       | Result                                                              |
-| ----------------------------- | ------------------------------------------------------------------- |
-| `npm run dev`                 | Start API, worker, and web watchers                                 |
-| `npm run build`               | Build every workspace                                               |
-| `npm run typecheck`           | Type-check every workspace                                          |
-| `npm run lint`                | Run API ESLint and web Oxlint                                       |
-| `npm test`                    | Run API unit and web component tests                                |
-| `npm run test:e2e`            | Run PostgreSQL API integration tests, then Playwright browser tests |
-| `npm run format`              | Format the workspace                                                |
-| `npm run format:check`        | Verify formatting                                                   |
-| `npm run db:migration:run`    | Apply TypeORM migrations                                            |
-| `npm run db:migration:revert` | Revert the latest migration                                         |
-| `npm run db:seed`             | Create the demo tenant and operational records                      |
+| Command                  | Result                                                              |
+| ------------------------ | ------------------------------------------------------------------- |
+| `npm run dev`            | Start API, worker, and web watchers                                 |
+| `npm run build`          | Build every workspace                                               |
+| `npm run typecheck`      | Type-check every workspace                                          |
+| `npm run lint`           | Run API ESLint and web Oxlint                                       |
+| `npm test`               | Run API unit and web component tests                                |
+| `npm run test:e2e`       | Run PostgreSQL API integration tests, then Playwright browser tests |
+| `npm run format`         | Format the workspace                                                |
+| `npm run format:check`   | Verify formatting                                                   |
+| `npm run db:schema:log`  | Preview SQL needed to align PostgreSQL with the entities            |
+| `npm run db:schema:sync` | Explicitly align PostgreSQL with the entities                       |
+| `npm run db:seed`        | Create the demo tenant and operational records                      |
 
 The API integration suite uses `consultation_test` by default and drops/recreates that database schema. The Playwright suite expects the seeded development database and reuses running API/web servers; otherwise its configuration starts them.
 
@@ -127,6 +133,11 @@ The API integration suite uses `consultation_test` by default and drops/recreate
 - Login, session restoration, rotating refresh, logout, and current-user API
 - User CRUD, starter roles, role CRUD, permission matrix, and assignments
 - Contact CRUD, contact-group CRUD/membership, and device CRUD
+- Hashed single-use headset pairing, revocable device credentials, dedicated device JWTs, and WebSocket heartbeats
+- Redis-fanned device rings/custody events with presence rebuilt from live sessions after restart
+- User/contact/group/device call targets, immutable group expansion, device participants, and device-initiated calls
+- Wearer-granted, time-boxed zoom/torch/capture custody with monotonic LiveKit data frames and action audits
+- Voice-first native RealWear Kotlin source plus a device-protocol conformance harness
 - Server pagination, sorting, search, supported filters, and column visibility
 - Provider-isolated room creation, short-lived grants, same-org invitations, and strict call state machine
 - Verified/idempotent media webhooks and authoritative participant/reconnect history
@@ -143,8 +154,8 @@ The API integration suite uses `consultation_test` by default and drops/recreate
 - Organization onboarding is public in the prototype so a first admin can be created; place an operator-controlled provisioning boundary around it before production use.
 - Email delivery is not connected. `invited` users await a future invitation workflow; an `active` development user requires a temporary password.
 - Starter roles are cloned into each organization from the fixed permission catalog.
-- Invitations are in-app and same-organization only. Email delivery, public join links, and native device push are not connected.
-- The RealWear native application, device pairing/presence, remote zoom/flashlight controls, and WebRTC data-channel commands remain Phase 3.
+- User invitations are in-app and same-organization only. Device rings use the authenticated gateway; email and public join links are not connected.
+- The native RealWear source is checked in, but this environment has no Android SDK or Gradle installation, so hardware APK validation remains a fleet/deployment step.
 - The checked-in media/TURN key pair is local-development material. Rotate all deployment secrets and use a deployment-specific TLS/TURN config.
 - Formal HIPAA/GDPR certification, BAAs/DPAs, E2EE, penetration testing, SSO, and data-residency guarantees remain explicit hardening work.
 

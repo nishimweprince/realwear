@@ -19,6 +19,7 @@ import {
   UserRound,
 } from "lucide-react";
 import { ConnectionState, Track } from "livekit-client";
+import { useEffect } from "react";
 import type { Call, MediaConnection } from "../../api/types";
 import { Button } from "../../components/ui/button";
 import { cn, initials } from "../../lib/utils";
@@ -82,6 +83,17 @@ function LiveRoomContents({
   const { localParticipant, isMicrophoneEnabled, isCameraEnabled } =
     useLocalParticipant();
   const connected = connectionState === ConnectionState.Connected;
+  useEffect(() => {
+    const publish = (event: Event) => {
+      const frame = (event as CustomEvent<Record<string, unknown>>).detail;
+      void localParticipant.publishData(
+        new TextEncoder().encode(JSON.stringify(frame)),
+        { reliable: true, topic: "control" },
+      );
+    };
+    window.addEventListener("fieldline:control-frame", publish);
+    return () => window.removeEventListener("fieldline:control-frame", publish);
+  }, [localParticipant]);
 
   return (
     <>

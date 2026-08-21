@@ -4,127 +4,135 @@
   --font-sans: "DM Sans", sans-serif;
 }
 
-:root {
-  font-family: "DM Sans", sans-serif;
-  color: #173b57;
-  background: #f6f9fb;
-  font-synthesis: none;
-  text-rendering: optimizeLegibility;
-  /* One family carries every role, so numerals are kept tabular to hold
-     identifiers, timestamps, and counts in column. */
-  font-variant-numeric: tabular-nums;
-  --field: #f6f9fb;
-  --paper: #ffffff;
-  --optical: #173b57;
-  --signal: #3f7ca6;
-  --instrument: #4f8795;
-  --caution: #a8742a;
-  --slate: #667987;
-  --rule: #d7e1e8;
-  --muted: #eaf2f7;
-  --danger: #a54b4b;
+/* Element defaults live in the base layer and shared pieces in the components
+   layer so a utility class applied at the call site always wins. Unlayered
+   rules outrank every Tailwind utility regardless of specificity, which makes
+   a control that opts out of a default silently fail to. */
+@layer base {
+  :root {
+    font-family: "DM Sans", sans-serif;
+    color: #173b57;
+    background: #f6f9fb;
+    font-synthesis: none;
+    text-rendering: optimizeLegibility;
+    /* One family carries every role, so numerals are kept tabular to hold
+       identifiers, timestamps, and counts in column. */
+    font-variant-numeric: tabular-nums;
+    --field: #f6f9fb;
+    --paper: #ffffff;
+    --optical: #173b57;
+    --signal: #3f7ca6;
+    --instrument: #4f8795;
+    --caution: #a8742a;
+    --slate: #667987;
+    --rule: #d7e1e8;
+    --muted: #eaf2f7;
+    --danger: #a54b4b;
+  }
+
+  * {
+    box-sizing: border-box;
+  }
+
+  html {
+    min-width: 320px;
+    min-height: 100%;
+    background: var(--field);
+  }
+
+  body {
+    margin: 0;
+    min-width: 320px;
+    min-height: 100vh;
+    background: var(--field);
+    font-size: 0.875rem;
+    font-weight: 400;
+  }
+
+  button,
+  input,
+  select,
+  textarea {
+    font: inherit;
+  }
+
+  /* Preformatted and code elements default to a monospace stack; the family is
+     overridden here without the shorthand so their type scale still applies. */
+  pre,
+  code,
+  kbd,
+  samp {
+    font-family: inherit;
+  }
+
+  /* The browser reset drops text-transform on buttons, which otherwise splits a
+     sortable column header from the plain ones beside it. */
+  button {
+    text-transform: inherit;
+  }
+
+  button,
+  a {
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  button:not(:disabled),
+  a[href],
+  [role="button"]:not([aria-disabled="true"]),
+  [role="option"]:not([aria-disabled="true"]),
+  [role="menuitem"]:not([aria-disabled="true"]),
+  [role="checkbox"]:not([aria-disabled="true"]),
+  label:has(input:not(:disabled)),
+  summary {
+    cursor: pointer;
+  }
+
+  button:disabled,
+  [aria-disabled="true"] {
+    cursor: not-allowed;
+  }
+
+  :focus-visible {
+    outline: 3px solid rgba(63, 124, 166, 0.26);
+    outline-offset: 2px;
+  }
+
+  ::selection {
+    color: white;
+    background: var(--signal);
+  }
 }
 
-* {
-  box-sizing: border-box;
-}
+@layer components {
+  .equipment-label {
+    font-size: 0.6875rem;
+    font-weight: 500;
+    text-transform: uppercase;
+  }
 
-html {
-  min-width: 320px;
-  min-height: 100%;
-  background: var(--field);
-}
+  .panel {
+    border: 1px solid var(--rule);
+    border-radius: 0.5rem;
+    background: var(--paper);
+  }
 
-body {
-  margin: 0;
-  min-width: 320px;
-  min-height: 100vh;
-  background: var(--field);
-  font-size: 0.875rem;
-  font-weight: 400;
-}
+  .panel-label {
+    display: flex;
+    align-items: center;
+    min-height: 2rem;
+    padding: 0 0.875rem;
+    border-bottom: 1px solid var(--rule);
+    background: #f9fbfc;
+    color: var(--slate);
+    font-size: 0.6875rem;
+    font-weight: 500;
+    text-transform: uppercase;
+  }
 
-button,
-input,
-select,
-textarea {
-  font: inherit;
-}
-
-/* Preformatted and code elements default to a monospace stack; the family is
-   overridden here without the shorthand so their type scale still applies. */
-pre,
-code,
-kbd,
-samp {
-  font-family: inherit;
-}
-
-/* The browser reset drops text-transform on buttons, which otherwise splits a
-   sortable column header from the plain ones beside it. */
-button {
-  text-transform: inherit;
-}
-
-button,
-a {
-  -webkit-tap-highlight-color: transparent;
-}
-
-button:not(:disabled),
-a[href],
-[role="button"]:not([aria-disabled="true"]),
-[role="option"]:not([aria-disabled="true"]),
-[role="menuitem"]:not([aria-disabled="true"]),
-[role="checkbox"]:not([aria-disabled="true"]),
-label:has(input:not(:disabled)),
-summary {
-  cursor: pointer;
-}
-
-button:disabled,
-[aria-disabled="true"] {
-  cursor: not-allowed;
-}
-
-:focus-visible {
-  outline: 3px solid rgba(63, 124, 166, 0.26);
-  outline-offset: 2px;
-}
-
-::selection {
-  color: white;
-  background: var(--signal);
-}
-
-.equipment-label {
-  font-size: 0.6875rem;
-  font-weight: 500;
-  text-transform: uppercase;
-}
-
-.panel {
-  border: 1px solid var(--rule);
-  border-radius: 0.5rem;
-  background: var(--paper);
-}
-
-.panel-label {
-  display: flex;
-  align-items: center;
-  min-height: 2rem;
-  padding: 0 0.875rem;
-  border-bottom: 1px solid var(--rule);
-  background: #f9fbfc;
-  color: var(--slate);
-  font-size: 0.6875rem;
-  font-weight: 500;
-  text-transform: uppercase;
-}
-
-.rail-node {
-  animation: rail-enter 480ms cubic-bezier(0.2, 0.75, 0.2, 1) both;
-  animation-delay: calc(var(--rail-index) * 90ms);
+  .rail-node {
+    animation: rail-enter 480ms cubic-bezier(0.2, 0.75, 0.2, 1) both;
+    animation-delay: calc(var(--rail-index) * 90ms);
+  }
 }
 
 @keyframes rail-enter {

@@ -6,7 +6,7 @@ import {
   MaxLength,
   MinLength,
 } from 'class-validator';
-import { DeviceStatus, DeviceType } from '../../database/entities';
+import { DeviceType } from '../../database/entities';
 
 export class CreateDeviceDto {
   @IsUUID()
@@ -24,15 +24,6 @@ export class CreateDeviceDto {
   @MinLength(2)
   @MaxLength(160)
   identifier!: string;
-
-  @IsOptional()
-  @IsEnum(DeviceStatus)
-  status: DeviceStatus = DeviceStatus.Unprovisioned;
-
-  @IsOptional()
-  @IsString()
-  @MaxLength(40)
-  appVersion?: string;
 }
 
 export class UpdateDeviceDto {
@@ -55,13 +46,4 @@ export class UpdateDeviceDto {
   @MinLength(2)
   @MaxLength(160)
   identifier?: string;
-
-  @IsOptional()
-  @IsEnum(DeviceStatus)
-  status?: DeviceStatus;
-
-  @IsOptional()
-  @IsString()
-  @MaxLength(40)
-  appVersion?: string;
 }

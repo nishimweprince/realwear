@@ -2,6 +2,7 @@ import * as Popover from "@radix-ui/react-popover";
 import { Command } from "cmdk";
 import { Check, ChevronsUpDown, Search } from "lucide-react";
 import { useState, type ReactNode } from "react";
+import { RemoveScroll } from "react-remove-scroll";
 import { cn } from "../../lib/utils";
 import type { SelectOption } from "./select";
 
@@ -67,55 +68,62 @@ export function Combobox({
           align="start"
           sideOffset={5}
           className={cn(
-            "z-[70] w-[var(--radix-popover-trigger-width)] rounded-md border border-[#c7d5de] bg-white p-1 shadow-[0_12px_32px_rgba(23,59,87,.14)]",
+            "z-[80] w-[var(--radix-popover-trigger-width)] overflow-hidden rounded-md border border-[#c7d5de] bg-white p-1 shadow-[0_12px_32px_rgba(23,59,87,.14)]",
             contentClassName,
           )}
         >
-          <Command>
-            <div className="flex h-9 items-center gap-2 border-b border-[#d7e1e8] px-2">
-              <Search size={14} className="text-[#667987]" />
-              <Command.Input
-                autoFocus
-                placeholder={searchPlaceholder}
-                className="min-w-0 flex-1 bg-transparent text-[13px] outline-none placeholder:text-[#7d8e9a]"
-              />
-            </div>
-            <Command.List className="max-h-60 overflow-y-auto py-1">
-              <Command.Empty className="px-3 py-5 text-center text-[13px] text-[#667987]">
-                {emptyText}
-              </Command.Empty>
-              {options.map((option) => (
-                <Command.Item
-                  key={option.value}
-                  value={
-                    option.label +
-                    " " +
-                    option.value +
-                    (option.hint ? " " + option.hint : "")
-                  }
-                  onSelect={() => {
-                    onValueChange(option.value);
-                    setOpen(false);
-                  }}
-                  className="flex cursor-pointer select-none items-center gap-2 rounded px-2 py-2 text-[13px] text-[#173b57] outline-none data-[selected=true]:bg-[#eaf2f7]"
-                >
-                  <Check
-                    size={14}
-                    className={cn(
-                      "shrink-0 text-[#3f7ca6]",
-                      value === option.value ? "opacity-100" : "opacity-0",
+          {/* A dialog's scroll lock swallows wheel events over content
+              portalled outside it, which leaves this list unscrollable by
+              pointer. Registering the list's own lock exempts it, without the
+              focus trap that Popover's `modal` would add — that fights the
+              dialog's own trap and pulls focus back out of the search field. */}
+          <RemoveScroll allowPinchZoom removeScrollBar={false}>
+            <Command>
+              <div className="mb-1 flex items-center gap-2 border-b border-[#d7e1e8] px-2 pb-2 pt-1">
+                <Search size={14} className="shrink-0 text-[#667987]" />
+                <Command.Input
+                  autoFocus
+                  placeholder={searchPlaceholder}
+                  className="min-w-0 flex-1 bg-transparent text-[13px] text-[#173b57] outline-none placeholder:text-[#7d8e9a]"
+                />
+              </div>
+              <Command.List className="max-h-60 overflow-y-auto overscroll-contain">
+                <Command.Empty className="px-2 py-5 text-center text-[13px] text-[#667987]">
+                  {emptyText}
+                </Command.Empty>
+                {options.map((option) => (
+                  <Command.Item
+                    key={option.value}
+                    value={
+                      option.label +
+                      " " +
+                      option.value +
+                      (option.hint ? " " + option.hint : "")
+                    }
+                    onSelect={() => {
+                      onValueChange(option.value);
+                      setOpen(false);
+                    }}
+                    className="flex cursor-pointer select-none items-center gap-2 rounded px-2 py-2 text-[13px] text-[#173b57] outline-none data-[selected=true]:bg-[#eaf2f7]"
+                  >
+                    <Check
+                      size={14}
+                      className={cn(
+                        "shrink-0 text-[#3f7ca6]",
+                        value === option.value ? "opacity-100" : "opacity-0",
+                      )}
+                    />
+                    <span className="truncate">{option.label}</span>
+                    {option.hint && (
+                      <span className="ml-auto shrink-0 text-[#667987]">
+                        {option.hint}
+                      </span>
                     )}
-                  />
-                  <span className="truncate">{option.label}</span>
-                  {option.hint && (
-                    <span className="ml-auto shrink-0 text-[#667987]">
-                      {option.hint}
-                    </span>
-                  )}
-                </Command.Item>
-              ))}
-            </Command.List>
-          </Command>
+                  </Command.Item>
+                ))}
+              </Command.List>
+            </Command>
+          </RemoveScroll>
         </Popover.Content>
       </Popover.Portal>
     </Popover.Root>

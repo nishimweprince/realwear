@@ -17,11 +17,12 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
       jwtFromRequest: ExtractJwt.fromAuthHeaderAsBearerToken(),
       ignoreExpiration: false,
       secretOrKey: config.getOrThrow<string>('JWT_ACCESS_SECRET'),
+      audience: 'user',
     });
   }
 
   async validate(payload: AccessTokenPayload): Promise<AuthenticatedUser> {
-    if (payload.type !== 'access') {
+    if (payload.type !== 'access' || payload.aud !== 'user') {
       throw new UnauthorizedException('Invalid access token');
     }
 

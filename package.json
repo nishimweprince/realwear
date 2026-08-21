@@ -14,8 +14,8 @@
     "test": "npm run test --workspaces --if-present",
     "test:e2e": "npm run test:e2e -w @realwear/api && npm run test:e2e -w @consultation/web",
     "typecheck": "npm run typecheck --workspaces --if-present",
-    "db:migration:run": "npm run migration:run -w @realwear/api",
-    "db:migration:revert": "npm run migration:revert -w @realwear/api",
+    "db:schema:log": "npm run schema:log -w @realwear/api",
+    "db:schema:sync": "npm run schema:sync -w @realwear/api",
     "db:seed": "npm run seed -w @realwear/api"
   },
   "devDependencies": {

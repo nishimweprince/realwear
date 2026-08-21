@@ -8,6 +8,7 @@ import {
   type VisibilityState,
 } from "@tanstack/react-table";
 import {
+  Check,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
@@ -113,7 +114,7 @@ export function DataTable<T>({
             <DropdownMenu.Portal>
               <DropdownMenu.Content
                 align="end"
-                className="z-50 min-w-48 rounded-md border border-[#c7d5de] bg-white p-1 shadow-[0_12px_32px_rgba(23,59,87,.14)]"
+                className="z-[80] min-w-48 rounded-md border border-[#c7d5de] bg-white p-1 shadow-[0_12px_32px_rgba(23,59,87,.14)]"
               >
                 {table
                   .getAllLeafColumns()
@@ -125,8 +126,11 @@ export function DataTable<T>({
                       onCheckedChange={(value) =>
                         column.toggleVisibility(Boolean(value))
                       }
-                      className="cursor-pointer rounded px-3 py-2 text-[13px] capitalize outline-none hover:bg-[#eaf2f7]"
+                      className="relative flex cursor-pointer select-none items-center rounded px-8 py-2 text-[13px] capitalize outline-none data-[highlighted]:bg-[#eaf2f7] data-[state=checked]:text-[#2f6f99]"
                     >
+                      <DropdownMenu.ItemIndicator className="absolute left-2.5">
+                        <Check size={14} />
+                      </DropdownMenu.ItemIndicator>
                       {column.columnDef.header
                         ?.toString()
                         .replace(/([A-Z])/g, " $1")}

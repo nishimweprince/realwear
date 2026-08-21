@@ -194,6 +194,7 @@ export class AuthService {
       sub: user.id,
       organizationId: user.organizationId,
       type: 'access',
+      aud: 'user',
     };
     const refreshPayload: RefreshTokenPayload = {
       sub: user.id,

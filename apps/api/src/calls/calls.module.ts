@@ -9,7 +9,17 @@ import {
   CallParticipant,
   MediaWebhookEvent,
   RecordingJob,
+  ControlGrant,
+  Device,
+  Contact,
+  ContactGroup,
+  DeviceCredential,
 } from '../database/entities';
+import { DeviceGatewayModule } from '../device-gateway/device-gateway.module';
+import { DeviceCallsController } from '../device-gateway/device-calls.controller';
+import { DeviceControlController } from '../device-gateway/device-control.controller';
+import { ControlGrantsController } from './control-grants.controller';
+import { ControlGrantsService } from './control-grants.service';
 import { MediaModule } from '../media/media.module';
 import { MediaWebhookController } from '../media/media-webhook.controller';
 import { CallStateMachine } from './call-state-machine';
@@ -25,13 +35,25 @@ import { CallsService } from './calls.service';
       CallInvitation,
       MediaWebhookEvent,
       RecordingJob,
+      ControlGrant,
+      Device,
+      Contact,
+      ContactGroup,
+      DeviceCredential,
     ]),
     AuditModule,
     AssetsModule,
     MediaModule,
+    DeviceGatewayModule,
   ],
-  controllers: [CallsController, MediaWebhookController],
-  providers: [CallsService, CallStateMachine],
-  exports: [CallsService],
+  controllers: [
+    CallsController,
+    MediaWebhookController,
+    ControlGrantsController,
+    DeviceCallsController,
+    DeviceControlController,
+  ],
+  providers: [CallsService, CallStateMachine, ControlGrantsService],
+  exports: [CallsService, ControlGrantsService],
 })
 export class CallsModule {}

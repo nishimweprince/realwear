@@ -14,6 +14,7 @@ export interface AccessTokenPayload {
   sub: string;
   organizationId: string;
   type: 'access';
+  aud: 'user';
 }
 
 export interface RefreshTokenPayload {

@@ -26,6 +26,12 @@ import {
   CallInvitationStatus,
   CallParticipant,
   CallStatus,
+  Contact,
+  ContactGroup,
+  ControlGrant,
+  ControlGrantStatus,
+  Device,
+  DeviceCredential,
   MediaWebhookEvent,
   Organization,
   ParticipantRole,
@@ -45,8 +51,12 @@ import { CallStateMachine } from './call-state-machine';
 import {
   CompleteScreenshotDto,
   CreateCallDto,
+  DeviceCreateCallDto,
   InvitationResponse,
 } from './dto/call.dto';
+import type { AuthenticatedDevice } from '../device-gateway/device-auth.types';
+import { DeviceGatewayService } from '../device-gateway/device-gateway.service';
+import { ControlGrantsService } from './control-grants.service';
 
 interface ActorContext {
   id: string;
@@ -80,6 +90,8 @@ export class CallsService {
     private readonly audit: AuditService,
     private readonly config: ConfigService,
     private readonly stateMachine: CallStateMachine,
+    private readonly gateway: DeviceGatewayService,
+    private readonly controls: ControlGrantsService,
   ) {}
 
   async create(
@@ -88,7 +100,8 @@ export class CallsService {
     input: CreateCallDto,
     actor: ActorContext,
   ) {
-    if (input.invitedUserIds.includes(user.id)) {
+    const targets = await this.resolveTargets(organizationId, input);
+    if (targets.userIds.includes(user.id)) {
       throw new BadRequestException('The host cannot invite themselves');
     }
     const organization = await this.dataSource
@@ -108,19 +121,6 @@ export class CallsService {
       }
     }
 
-    const eligibleUsers = await this.dataSource.getRepository(User).find({
-      where: {
-        id: In(input.invitedUserIds),
-        organizationId,
-        status: UserStatus.Active,
-      },
-    });
-    if (eligibleUsers.length !== input.invitedUserIds.length) {
-      throw new BadRequestException(
-        'Every invited user must be an active member of this organization',
-      );
-    }
-
     const expiresAt = new Date(
       Date.now() +
         this.config.get<number>('CALL_INVITATION_TTL_SECONDS', 900) * 1000,
@@ -131,6 +131,11 @@ export class CallsService {
         callRepository.create({
           organizationId,
           initiatedByUserId: user.id,
+          initiatedByDeviceId: null,
+          context: {
+            invitedGroupIds: input.invitedGroupIds ?? [],
+            expandedTargets: targets,
+          },
           mode: input.mode,
           recordingMode,
           status: CallStatus.Created,
@@ -141,16 +146,39 @@ export class CallsService {
           consentAcknowledged: input.consentAcknowledged,
         }),
       );
-      await manager.getRepository(CallInvitation).save(
-        input.invitedUserIds.map((invitedUserId) => ({
+      const invitationRows = [
+        ...targets.userIds.map((invitedUserId) => ({
           organizationId,
           callId: created.id,
           invitedUserId,
+          invitedDeviceId: null,
+          invitedContactId: null,
           status: CallInvitationStatus.Invited,
           expiresAt,
           respondedAt: null,
         })),
-      );
+        ...targets.deviceIds.map((invitedDeviceId) => ({
+          organizationId,
+          callId: created.id,
+          invitedUserId: null,
+          invitedDeviceId,
+          invitedContactId: null,
+          status: CallInvitationStatus.Invited,
+          expiresAt,
+          respondedAt: null,
+        })),
+        ...targets.contactIds.map((invitedContactId) => ({
+          organizationId,
+          callId: created.id,
+          invitedUserId: null,
+          invitedDeviceId: null,
+          invitedContactId,
+          status: CallInvitationStatus.Invited,
+          expiresAt,
+          respondedAt: null,
+        })),
+      ];
+      await manager.getRepository(CallInvitation).save(invitationRows);
       return created;
     });
 
@@ -169,6 +197,7 @@ export class CallsService {
       await this.calls.save(call);
       const connection = await this.issueConnection(call, user, 'host');
       await this.simulateFakeJoin(call, user);
+      await this.publishRings(call, targets.deviceIds, user.id);
       await this.audit.record({
         organizationId,
         actorUserId: user.id,
@@ -180,7 +209,10 @@ export class CallsService {
         context: {
           mode: call.mode,
           recordingMode,
-          invitationCount: input.invitedUserIds.length,
+          invitationCount:
+            targets.userIds.length +
+            targets.deviceIds.length +
+            targets.contactIds.length,
         },
       });
       return { call, connection };
@@ -241,6 +273,207 @@ export class CallsService {
       .take(query.pageSize)
       .getManyAndCount();
     return pageResponse(data, total, query);
+  }
+
+  async createFromDevice(
+    device: AuthenticatedDevice,
+    input: DeviceCreateCallDto,
+  ) {
+    if (!device.capabilities.includes('call')) {
+      throw new ForbiddenException('This credential cannot initiate calls');
+    }
+    const targets = await this.resolveTargets(device.organizationId, input);
+    if (targets.deviceIds.includes(device.id)) {
+      throw new BadRequestException('A device cannot invite itself');
+    }
+    const expiresAt = new Date(
+      Date.now() +
+        this.config.get<number>('CALL_INVITATION_TTL_SECONDS', 900) * 1000,
+    );
+    const call = await this.dataSource.transaction(async (manager) => {
+      const repository = manager.getRepository(Call);
+      const created = await repository.save(
+        repository.create({
+          organizationId: device.organizationId,
+          initiatedByUserId: null,
+          initiatedByDeviceId: device.id,
+          context: { expandedTargets: targets, initiatedBy: 'device' },
+          mode: input.mode,
+          recordingMode: RecordingMode.Off,
+          status: CallStatus.Created,
+          roomName: null,
+          startedAt: null,
+          endedAt: null,
+          endReason: null,
+          consentAcknowledged: false,
+        }),
+      );
+      await manager.getRepository(CallInvitation).save([
+        ...targets.userIds.map((invitedUserId) => ({
+          organizationId: device.organizationId,
+          callId: created.id,
+          invitedUserId,
+          invitedDeviceId: null,
+          invitedContactId: null,
+          status: CallInvitationStatus.Invited,
+          expiresAt,
+          respondedAt: null,
+        })),
+        ...targets.deviceIds.map((invitedDeviceId) => ({
+          organizationId: device.organizationId,
+          callId: created.id,
+          invitedUserId: null,
+          invitedDeviceId,
+          invitedContactId: null,
+          status: CallInvitationStatus.Invited,
+          expiresAt,
+          respondedAt: null,
+        })),
+        ...targets.contactIds.map((invitedContactId) => ({
+          organizationId: device.organizationId,
+          callId: created.id,
+          invitedUserId: null,
+          invitedDeviceId: null,
+          invitedContactId,
+          status: CallInvitationStatus.Invited,
+          expiresAt,
+          respondedAt: null,
+        })),
+      ]);
+      return created;
+    });
+    try {
+      call.roomName = (
+        await this.media.createRoom({
+          organizationId: device.organizationId,
+          callId: call.id,
+          recordingMode: RecordingMode.Off,
+        })
+      ).roomName;
+      call.status = CallStatus.Ringing;
+      await this.calls.save(call);
+      const connection = await this.issueDeviceConnection(call, device, 'host');
+      await this.simulateFakeDeviceJoin(call, device);
+      await this.publishRings(call, targets.deviceIds, null);
+      await this.audit.record({
+        organizationId: device.organizationId,
+        actorUserId: null,
+        action: 'device.call.created',
+        targetType: 'call',
+        targetId: call.id,
+        context: {
+          deviceId: device.id,
+          invitationCount:
+            targets.userIds.length +
+            targets.deviceIds.length +
+            targets.contactIds.length,
+        },
+      });
+      return { call, connection };
+    } catch (error) {
+      if (call.roomName)
+        await this.media.endRoom(call.roomName).catch(() => undefined);
+      await this.failCallSetup(call.id, device.organizationId);
+      throw new ServiceUnavailableException(
+        'The consultation room could not be created',
+        { cause: error },
+      );
+    }
+  }
+
+  async listDeviceInvitations(device: AuthenticatedDevice) {
+    await this.expireInvitations(device.organizationId);
+    return this.invitations.find({
+      where: {
+        organizationId: device.organizationId,
+        invitedDeviceId: device.id,
+        status: In([
+          CallInvitationStatus.Invited,
+          CallInvitationStatus.Accepted,
+        ]),
+      },
+      relations: { call: true },
+      order: { createdAt: 'DESC' },
+    });
+  }
+
+  async respondAsDevice(
+    device: AuthenticatedDevice,
+    callId: string,
+    response: InvitationResponse,
+  ) {
+    const invitation = await this.invitations.findOne({
+      where: {
+        organizationId: device.organizationId,
+        callId,
+        invitedDeviceId: device.id,
+      },
+      relations: { call: true },
+    });
+    if (!invitation) throw new NotFoundException('Invitation not found');
+    if (invitation.expiresAt <= new Date()) {
+      invitation.status = CallInvitationStatus.Expired;
+      invitation.respondedAt = new Date();
+      await this.invitations.save(invitation);
+      throw new ConflictException('This invitation has expired');
+    }
+    if (invitation.status !== CallInvitationStatus.Invited) {
+      throw new ConflictException('This invitation is no longer actionable');
+    }
+    invitation.status =
+      response === InvitationResponse.Accept
+        ? CallInvitationStatus.Accepted
+        : CallInvitationStatus.Declined;
+    invitation.respondedAt = new Date();
+    await this.invitations.save(invitation);
+    if (invitation.status === CallInvitationStatus.Declined) {
+      await this.failWhenNoInviteesRemain(invitation.call);
+    }
+    return invitation;
+  }
+
+  async joinAsDevice(device: AuthenticatedDevice, callId: string) {
+    const call = await this.calls.findOne({
+      where: { id: callId, organizationId: device.organizationId },
+    });
+    if (
+      !call ||
+      ![CallStatus.Ringing, CallStatus.Active].includes(call.status)
+    ) {
+      throw new ConflictException('This call is no longer available');
+    }
+    const isHost = call.initiatedByDeviceId === device.id;
+    if (!isHost) {
+      const invitation = await this.invitations.findOne({
+        where: {
+          callId,
+          organizationId: device.organizationId,
+          invitedDeviceId: device.id,
+        },
+      });
+      if (!invitation)
+        throw new ForbiddenException('No invitation for this call');
+      if (
+        ![CallInvitationStatus.Invited, CallInvitationStatus.Accepted].includes(
+          invitation.status,
+        )
+      ) {
+        throw new ConflictException('This invitation is no longer actionable');
+      }
+      invitation.status = CallInvitationStatus.Accepted;
+      invitation.respondedAt ??= new Date();
+      await this.invitations.save(invitation);
+    }
+    const connection = await this.issueDeviceConnection(
+      call,
+      device,
+      isHost ? 'host' : 'participant',
+    );
+    await this.simulateFakeDeviceJoin(call, device);
+    return {
+      call: (await this.calls.findOne({ where: { id: call.id } })) ?? call,
+      connection,
+    };
   }
 
   async listInvitations(organizationId: string, userId: string) {
@@ -436,6 +669,7 @@ export class CallsService {
     });
 
     if (result.cleanup) {
+      await this.controls.closeForCall(organizationId, callId, 'call_ended');
       if (result.egressId) {
         await this.media.stopRecording(result.egressId).catch(() => undefined);
       }
@@ -486,7 +720,31 @@ export class CallsService {
           withDeleted: true,
         })
       : [];
+    const deviceIds = [
+      ...new Set(participants.map((item) => item.deviceId).filter(Boolean)),
+    ] as string[];
+    const contactIds = [
+      ...new Set(participants.map((item) => item.contactId).filter(Boolean)),
+    ] as string[];
+    const [devices, contacts] = await Promise.all([
+      deviceIds.length
+        ? this.dataSource.getRepository(Device).find({
+            where: { organizationId, id: In(deviceIds) },
+            withDeleted: true,
+          })
+        : [],
+      contactIds.length
+        ? this.dataSource.getRepository(Contact).find({
+            where: { organizationId, id: In(contactIds) },
+            withDeleted: true,
+          })
+        : [],
+    ]);
     const byId = new Map(users.map((user) => [user.id, user]));
+    const devicesById = new Map(devices.map((device) => [device.id, device]));
+    const contactsById = new Map(
+      contacts.map((contact) => [contact.id, contact]),
+    );
     return participants.map((participant) => {
       const user = participant.userId
         ? byId.get(participant.userId)
@@ -495,7 +753,11 @@ export class CallsService {
         ...participant,
         displayName: user
           ? `${user.firstName} ${user.lastName}`
-          : (participant.mediaIdentity ?? 'Unknown participant'),
+          : participant.deviceId && devicesById.has(participant.deviceId)
+            ? devicesById.get(participant.deviceId)!.label
+            : participant.contactId && contactsById.has(participant.contactId)
+              ? contactsById.get(participant.contactId)!.displayName
+              : (participant.mediaIdentity ?? 'Unknown participant'),
       };
     });
   }
@@ -552,7 +814,7 @@ export class CallsService {
         capturedByUserId: actor.id,
         capturedAt: null,
         status: AssetStatus.Pending,
-        metadata: {},
+        metadata: await this.captureMetadata(organizationId, callId, actor.id),
       }),
     );
     try {
@@ -727,6 +989,34 @@ export class CallsService {
     if (outcome.endRoom && outcome.callId) {
       await this.cleanupMediaAfterLastParticipant(outcome.callId);
     }
+    if (outcome.callId && event.type === 'room_finished') {
+      const call = await this.calls.findOne({ where: { id: outcome.callId } });
+      if (call)
+        await this.controls.closeForCall(
+          call.organizationId,
+          call.id,
+          'call_ended',
+        );
+    }
+    if (
+      outcome.callId &&
+      event.participant &&
+      event.type !== 'participant_joined'
+    ) {
+      const principal = this.principalFromIdentity(event.participant.identity);
+      const call =
+        principal?.type === 'device'
+          ? await this.calls.findOne({ where: { id: outcome.callId } })
+          : null;
+      if (call && principal?.type === 'device') {
+        await this.controls.closeForDeviceInCall(
+          call.organizationId,
+          call.id,
+          principal.id,
+          'device_left',
+        );
+      }
+    }
     return { accepted: true, duplicate: outcome.duplicate };
   }
 
@@ -826,23 +1116,42 @@ export class CallsService {
   ) {
     const mediaParticipant = event.participant;
     if (!mediaParticipant) return { startRecording: false, endRoom: false };
-    const userId = this.userIdFromIdentity(mediaParticipant.identity);
-    if (!userId) return { startRecording: false, endRoom: false };
-    const user = await manager.getRepository(User).findOne({
-      where: {
-        id: userId,
-        organizationId: call.organizationId,
-        status: UserStatus.Active,
-      },
-    });
-    if (!user) return { startRecording: false, endRoom: false };
-    const isHost = call.initiatedByUserId === user.id;
+    const principal = this.principalFromIdentity(mediaParticipant.identity);
+    if (!principal) return { startRecording: false, endRoom: false };
+    const user =
+      principal.type === 'user'
+        ? await manager.getRepository(User).findOne({
+            where: {
+              id: principal.id,
+              organizationId: call.organizationId,
+              status: UserStatus.Active,
+            },
+          })
+        : null;
+    const device =
+      principal.type === 'device'
+        ? await manager.getRepository(Device).findOne({
+            where: { id: principal.id, organizationId: call.organizationId },
+          })
+        : null;
+    if (
+      (principal.type === 'user' && !user) ||
+      (principal.type === 'device' && !device)
+    ) {
+      return { startRecording: false, endRoom: false };
+    }
+    const isHost =
+      principal.type === 'user'
+        ? call.initiatedByUserId === principal.id
+        : call.initiatedByDeviceId === principal.id;
     if (!isHost) {
       const invited = await manager.getRepository(CallInvitation).exists({
         where: {
           callId: call.id,
           organizationId: call.organizationId,
-          invitedUserId: user.id,
+          ...(principal.type === 'user'
+            ? { invitedUserId: principal.id }
+            : { invitedDeviceId: principal.id }),
           status: In([
             CallInvitationStatus.Invited,
             CallInvitationStatus.Accepted,
@@ -862,7 +1171,12 @@ export class CallsService {
         .update()
         .set({ leftAt: event.occurredAt })
         .where('callId = :callId', { callId: call.id })
-        .andWhere('userId = :userId', { userId: user.id })
+        .andWhere(
+          principal.type === 'user'
+            ? 'userId = :principalId'
+            : 'deviceId = :principalId',
+          { principalId: principal.id },
+        )
         .andWhere('leftAt IS NULL')
         .andWhere('mediaParticipantSid != :sid', {
           sid: mediaParticipant.sid,
@@ -876,10 +1190,13 @@ export class CallsService {
         session = await repo.save({
           organizationId: call.organizationId,
           callId: call.id,
-          participantType: ParticipantType.User,
-          userId: user.id,
-          deviceId: null,
-          contactId: null,
+          participantType:
+            principal.type === 'user'
+              ? ParticipantType.User
+              : ParticipantType.Device,
+          userId: principal.type === 'user' ? principal.id : null,
+          deviceId: principal.type === 'device' ? principal.id : null,
+          contactId: device?.contactId ?? null,
           mediaIdentity: mediaParticipant.identity,
           mediaParticipantSid: mediaParticipant.sid,
           joinedAt: event.occurredAt,
@@ -904,10 +1221,13 @@ export class CallsService {
       await repo.save({
         organizationId: call.organizationId,
         callId: call.id,
-        participantType: ParticipantType.User,
-        userId: user.id,
-        deviceId: null,
-        contactId: null,
+        participantType:
+          principal.type === 'user'
+            ? ParticipantType.User
+            : ParticipantType.Device,
+        userId: principal.type === 'user' ? principal.id : null,
+        deviceId: principal.type === 'device' ? principal.id : null,
+        contactId: device?.contactId ?? null,
         mediaIdentity: mediaParticipant.identity,
         mediaParticipantSid: mediaParticipant.sid,
         joinedAt: null,
@@ -1018,6 +1338,22 @@ export class CallsService {
     });
   }
 
+  private async issueDeviceConnection(
+    call: Call,
+    device: AuthenticatedDevice,
+    role: 'host' | 'participant',
+  ) {
+    if (!call.roomName) throw new ConflictException('Call room is unavailable');
+    return this.media.issueToken({
+      roomName: call.roomName,
+      identity: `device:${device.id}`,
+      name: device.label,
+      role,
+      canPublish: true,
+      canSubscribe: true,
+    });
+  }
+
   private async simulateFakeJoin(call: Call, user: AuthenticatedUser) {
     if (this.media.kind !== 'fake' || !call.roomName) return;
     const suffix = randomUUID();
@@ -1032,6 +1368,30 @@ export class CallsService {
             identity: `user:${user.id}`,
             sid: `PA_fake_${suffix}`,
             name: `${user.firstName} ${user.lastName}`,
+          },
+        }),
+      ),
+      'Bearer fake-media-webhook',
+    );
+  }
+
+  private async simulateFakeDeviceJoin(
+    call: Call,
+    device: AuthenticatedDevice,
+  ) {
+    if (this.media.kind !== 'fake' || !call.roomName) return;
+    const suffix = randomUUID();
+    await this.processWebhook(
+      Buffer.from(
+        JSON.stringify({
+          eventId: `fake-device-connect-${suffix}`,
+          type: 'participant_joined',
+          roomName: call.roomName,
+          occurredAt: new Date().toISOString(),
+          participant: {
+            identity: `device:${device.id}`,
+            sid: `PA_fake_device_${suffix}`,
+            name: device.label,
           },
         }),
       ),
@@ -1148,12 +1508,152 @@ export class CallsService {
     return call;
   }
 
-  private userIdFromIdentity(identity: string) {
+  private principalFromIdentity(
+    identity: string,
+  ): { type: 'user'; id: string } | { type: 'device'; id: string } | null {
     const match =
-      /^user:([0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$/i.exec(
+      /^(user|device):([0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$/i.exec(
         identity,
       );
-    return match?.[1] ?? null;
+    return match
+      ? { type: match[1].toLowerCase() as 'user' | 'device', id: match[2] }
+      : null;
+  }
+
+  private async resolveTargets(
+    organizationId: string,
+    input: {
+      invitedUserIds?: string[];
+      invitedDeviceIds?: string[];
+      invitedContactIds?: string[];
+      invitedGroupIds?: string[];
+    },
+  ) {
+    const userIds = new Set(input.invitedUserIds ?? []);
+    const deviceIds = new Set(input.invitedDeviceIds ?? []);
+    const contactIds = new Set(input.invitedContactIds ?? []);
+    const groupIds = input.invitedGroupIds ?? [];
+    if (groupIds.length) {
+      const groups = await this.dataSource.getRepository(ContactGroup).find({
+        where: { organizationId, id: In(groupIds) },
+        relations: { members: { devices: true } },
+      });
+      if (groups.length !== groupIds.length) {
+        throw new BadRequestException(
+          'Every group must belong to this organization',
+        );
+      }
+      for (const group of groups) {
+        for (const member of group.members) {
+          contactIds.add(member.id);
+          for (const device of member.devices ?? []) deviceIds.add(device.id);
+        }
+      }
+    }
+    const [users, contacts, devices, credentials] = await Promise.all([
+      userIds.size
+        ? this.dataSource.getRepository(User).find({
+            where: {
+              id: In([...userIds]),
+              organizationId,
+              status: UserStatus.Active,
+            },
+          })
+        : [],
+      contactIds.size
+        ? this.dataSource.getRepository(Contact).find({
+            where: { id: In([...contactIds]), organizationId },
+          })
+        : [],
+      deviceIds.size
+        ? this.dataSource.getRepository(Device).find({
+            where: { id: In([...deviceIds]), organizationId },
+          })
+        : [],
+      deviceIds.size
+        ? this.dataSource.getRepository(DeviceCredential).find({
+            where: { deviceId: In([...deviceIds]), organizationId },
+          })
+        : [],
+    ]);
+    if (users.length !== userIds.size) {
+      throw new BadRequestException(
+        'Every invited user must be an active member of this organization',
+      );
+    }
+    if (contacts.length !== contactIds.size) {
+      throw new BadRequestException(
+        'Every invited contact must belong to this organization',
+      );
+    }
+    if (devices.length !== deviceIds.size) {
+      throw new BadRequestException(
+        'Every invited device must belong to this organization',
+      );
+    }
+    const provisioned = new Set(
+      credentials.map((credential) => credential.deviceId),
+    );
+    for (const deviceId of [...deviceIds]) {
+      if (!provisioned.has(deviceId)) deviceIds.delete(deviceId);
+    }
+    if (userIds.size + deviceIds.size + contactIds.size === 0) {
+      throw new BadRequestException('Choose at least one consultation target');
+    }
+    return {
+      userIds: [...userIds],
+      deviceIds: [...deviceIds],
+      contactIds: [...contactIds],
+    };
+  }
+
+  private async publishRings(
+    call: Call,
+    deviceIds: string[],
+    callerUserId: string | null,
+  ) {
+    for (const deviceId of deviceIds) {
+      await this.gateway.publishDeviceEvent(
+        deviceId,
+        call.organizationId,
+        'call.ring',
+        {
+          callId: call.id,
+          callerUserId,
+          callerDeviceId: call.initiatedByDeviceId,
+          mode: call.mode,
+          recordingMode: call.recordingMode,
+          expiresInSeconds: this.config.get<number>(
+            'CALL_INVITATION_TTL_SECONDS',
+            900,
+          ),
+        },
+      );
+    }
+  }
+
+  private async captureMetadata(
+    organizationId: string,
+    callId: string,
+    requesterUserId: string,
+  ) {
+    const grant = await this.dataSource.getRepository(ControlGrant).findOne({
+      where: {
+        organizationId,
+        callId,
+        holderUserId: requesterUserId,
+        status: In([ControlGrantStatus.Granted, ControlGrantStatus.Active]),
+        releasedAt: IsNull(),
+      },
+      order: { grantedAt: 'DESC' },
+    });
+    return grant
+      ? {
+          captureSourceDeviceId: grant.deviceId,
+          requestedByUserId: requesterUserId,
+          controlGrantId: grant.id,
+        }
+      : {};
   }
 
   private safeError(error: unknown) {

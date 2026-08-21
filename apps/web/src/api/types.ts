@@ -82,6 +82,8 @@ export interface Device extends EntityBase {
 
 export interface Call extends EntityBase {
   initiatedByUserId: string | null;
+  initiatedByDeviceId: string | null;
+  context: Record<string, unknown>;
   mode: "audio" | "video";
   recordingMode: "off" | "screenshots" | "full";
   status: "created" | "ringing" | "active" | "ended" | "failed";
@@ -110,7 +112,9 @@ export interface CallConnectionResponse {
 
 export interface CallInvitation extends EntityBase {
   callId: string;
-  invitedUserId: string;
+  invitedUserId: string | null;
+  invitedDeviceId: string | null;
+  invitedContactId: string | null;
   status: "invited" | "accepted" | "declined" | "expired";
   expiresAt: string;
   respondedAt: string | null;
@@ -120,6 +124,34 @@ export interface CallInvitation extends EntityBase {
     firstName: string;
     lastName: string;
   } | null;
+}
+
+export type ControlAction = "zoom" | "torch" | "capture";
+
+export interface ControlGrant {
+  id: string;
+  callId: string;
+  deviceId: string;
+  holderUserId: string;
+  holderName: string;
+  deviceLabel: string;
+  status: "requested" | "granted" | "active" | "revoked" | "lapsed";
+  requestedActions: ControlAction[];
+  grantedActions: ControlAction[];
+  requestedAt: string;
+  grantedAt: string | null;
+  expiresAt: string;
+  releasedAt: string | null;
+  releaseReason: string | null;
+  lastIssuedSequence: number;
+  lastExecutedSequence: number;
+}
+
+export interface ProvisioningCode {
+  id: string;
+  code: string;
+  expiresAt: string;
+  capabilities: string[];
 }
 
 export interface CallParticipant {

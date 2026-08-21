@@ -103,7 +103,7 @@ export function DatePicker({
         <Popover.Content
           align="start"
           sideOffset={5}
-          className="z-[70] rounded-md border border-[#c7d5de] bg-white p-3 shadow-[0_12px_32px_rgba(23,59,87,.14)]"
+          className="z-[80] rounded-md border border-[#c7d5de] bg-white p-3 shadow-[0_12px_32px_rgba(23,59,87,.14)]"
           onInteractOutside={(event) => {
             if (
               event.target instanceof Element &&

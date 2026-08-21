@@ -11,6 +11,10 @@ import { configureApp } from '../src/configure-app';
 import {
   AssetStatus,
   CallAsset,
+  ControlGrant,
+  Device,
+  DeviceSession,
+  DeviceStatus,
   Organization,
   RecordingJob,
   RecordingJobStatus,
@@ -50,7 +54,7 @@ describe('Consultation platform vertical slice (e2e)', () => {
     jobs = app.get(JobsService);
     const database = app.get(DataSource);
     await database.dropDatabase();
-    await database.runMigrations();
+    await database.synchronize();
 
     await onboard('Northstar Test', 'northstar-test', 'admin@northstar.test');
     await onboard('Summit Test', 'summit-test', 'admin@summit.test');
@@ -314,6 +318,183 @@ describe('Consultation platform vertical slice (e2e)', () => {
       .expect(201);
   });
 
+  it('pairs a headset, calls it, and completes wearer-granted control custody', async () => {
+    const contact = await authenticated(operator)
+      .post('/api/v1/contacts')
+      .send({ displayName: 'Headset Wearer' })
+      .expect(201);
+    const device = await authenticated(operator)
+      .post('/api/v1/devices')
+      .send({
+        contactId: contact.body.id,
+        label: 'Navigator 500 · Test',
+        type: 'realwear',
+        identifier: 'RW-E2E-001',
+      })
+      .expect(201);
+    const issued = await authenticated(operator)
+      .post(`/api/v1/devices/${device.body.id}/provisioning-codes`)
+      .send({})
+      .expect(201);
+    expect(issued.body.code).toMatch(/^\d{6}$/);
+
+    const paired = await request(app.getHttpServer())
+      .post('/api/v1/device-auth/pair')
+      .send({
+        organizationSlug: 'northstar-test',
+        identifier: 'RW-E2E-001',
+        code: issued.body.code,
+        appVersion: '1.0.0-e2e',
+      })
+      .expect(201);
+    expect(paired.body).toMatchObject({
+      credential: expect.any(String),
+      accessToken: expect.any(String),
+    });
+    await request(app.getHttpServer())
+      .post('/api/v1/device-auth/pair')
+      .send({
+        organizationSlug: 'northstar-test',
+        identifier: 'RW-E2E-001',
+        code: issued.body.code,
+      })
+      .expect(409);
+    await request(app.getHttpServer())
+      .get('/api/v1/devices')
+      .set('Authorization', `Bearer ${paired.body.accessToken}`)
+      .expect(401);
+
+    const created = await authenticated(operator)
+      .post('/api/v1/calls')
+      .send({
+        mode: 'video',
+        recordingMode: 'screenshots',
+        consentAcknowledged: true,
+        invitedDeviceIds: [device.body.id],
+      })
+      .expect(201);
+    const callId = created.body.call.id as string;
+    await deviceAuthenticated(paired.body.accessToken)
+      .post(`/api/v1/device/calls/${callId}/invitations/respond`)
+      .send({ response: 'accept' })
+      .expect(201);
+    const joined = await deviceAuthenticated(paired.body.accessToken)
+      .post(`/api/v1/device/calls/${callId}/join`)
+      .send({})
+      .expect(201);
+    expect(joined.body.connection.identity).toBe(`device:${device.body.id}`);
+
+    const participants = await authenticated(operator)
+      .get(`/api/v1/calls/${callId}/participants`)
+      .expect(200);
+    expect(participants.body).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          participantType: 'device',
+          deviceId: device.body.id,
+          contactId: contact.body.id,
+        }),
+      ]),
+    );
+    const requested = await authenticated(operator)
+      .post(`/api/v1/calls/${callId}/control-grants`)
+      .send({ deviceId: device.body.id, actions: ['zoom', 'torch', 'capture'] })
+      .expect(201);
+    await deviceAuthenticated(paired.body.accessToken)
+      .post(`/api/v1/device/control-grants/${requested.body.id}/grant`)
+      .send({ actions: ['zoom', 'torch', 'capture'] })
+      .expect(201)
+      .expect((response) => expect(response.body.status).toBe('granted'));
+    const instruction = await authenticated(operator)
+      .post(
+        `/api/v1/calls/${callId}/control-grants/${requested.body.id}/actions`,
+      )
+      .send({ action: 'zoom', args: { level: 2.5 } })
+      .expect(201);
+    expect(instruction.body).toEqual({
+      v: 1,
+      grantId: requested.body.id,
+      seq: 1,
+      action: 'zoom',
+      args: { level: 2.5 },
+    });
+    await deviceAuthenticated(paired.body.accessToken)
+      .post(
+        `/api/v1/device/control-grants/${requested.body.id}/actions/confirm`,
+      )
+      .send({
+        seq: 1,
+        action: 'zoom',
+        args: { level: 2.5 },
+        result: { level: 2.5 },
+      })
+      .expect(201)
+      .expect((response) => expect(response.body.status).toBe('active'));
+    await deviceAuthenticated(paired.body.accessToken)
+      .post(
+        `/api/v1/device/control-grants/${requested.body.id}/actions/confirm`,
+      )
+      .send({ seq: 1, action: 'zoom', args: { level: 2.5 } })
+      .expect(409);
+    await deviceAuthenticated(paired.body.accessToken)
+      .post(`/api/v1/device/control-grants/${requested.body.id}/revoke`)
+      .send({})
+      .expect(201)
+      .expect((response) => expect(response.body.status).toBe('revoked'));
+
+    const lapsed = await authenticated(operator)
+      .post(`/api/v1/calls/${callId}/control-grants`)
+      .send({ deviceId: device.body.id, actions: ['zoom'] })
+      .expect(201);
+    await deviceAuthenticated(paired.body.accessToken)
+      .post(`/api/v1/device/control-grants/${lapsed.body.id}/grant`)
+      .send({ actions: ['zoom'] })
+      .expect(201);
+    const database = app.get(DataSource);
+    await database.getRepository(ControlGrant).update(lapsed.body.id, {
+      expiresAt: new Date(Date.now() - 1_000),
+    });
+    await database.getRepository(Device).update(device.body.id, {
+      status: DeviceStatus.Online,
+    });
+    await database.getRepository(DeviceSession).save({
+      organizationId: device.body.organizationId,
+      deviceId: device.body.id,
+      gatewaySessionId: `e2e-stale-${device.body.id}`,
+      connectedAt: new Date(Date.now() - 120_000),
+      lastHeartbeatAt: new Date(Date.now() - 120_000),
+      disconnectedAt: null,
+      appVersion: '1.0.0-e2e',
+    });
+    const presence = await jobs.processDevicePresence();
+    expect(presence).toMatchObject({
+      staleSessions: 1,
+      devicesMarkedOffline: 1,
+    });
+    await authenticated(operator)
+      .get(`/api/v1/calls/${callId}/control-grants`)
+      .expect(200)
+      .expect((response) =>
+        expect(response.body).toEqual(
+          expect.arrayContaining([
+            expect.objectContaining({ id: lapsed.body.id, status: 'lapsed' }),
+          ]),
+        ),
+      );
+    expect(
+      await database.getRepository(Device).findOneByOrFail({
+        id: device.body.id,
+      }),
+    ).toMatchObject({ status: DeviceStatus.Offline });
+    await authenticated(operator)
+      .post(`/api/v1/devices/${device.body.id}/unpair`)
+      .send({})
+      .expect(204);
+    await deviceAuthenticated(paired.body.accessToken)
+      .get('/api/v1/device/calls/invitations')
+      .expect(401);
+  });
+
   it('ingests recordings, retries missing staging, and applies retention idempotently', async () => {
     const database = app.get(DataSource);
     const created = await authenticated(operator)
@@ -496,6 +677,16 @@ describe('Consultation platform vertical slice (e2e)', () => {
       .post('/api/v1/media/webhooks')
       .set('Authorization', 'Bearer fake-media-webhook')
       .send(body);
+  }
+
+  function deviceAuthenticated(accessToken: string) {
+    const token = 'Bearer ' + accessToken;
+    return {
+      get: (path: string) =>
+        request(app.getHttpServer()).get(path).set('Authorization', token),
+      post: (path: string) =>
+        request(app.getHttpServer()).post(path).set('Authorization', token),
+    };
   }
 
   async function onboard(name: string, slug: string, adminEmail: string) {

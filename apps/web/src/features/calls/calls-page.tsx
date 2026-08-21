@@ -8,6 +8,9 @@ import {
   Plus,
   Radio,
   ShieldCheck,
+  ContactRound,
+  Glasses,
+  UsersRound,
   UserRound,
   Video,
 } from "lucide-react";
@@ -18,6 +21,9 @@ import { usePageQuery } from "../../api/queries";
 import type {
   Call,
   CallConnectionResponse,
+  Contact,
+  ContactGroup,
+  Device,
   PageResponse,
   User,
 } from "../../api/types";
@@ -174,6 +180,9 @@ type StartCallForm = {
   mode: "audio" | "video";
   recordingMode: "off" | "screenshots" | "full";
   invitedUserIds: string[];
+  invitedDeviceIds: string[];
+  invitedContactIds: string[];
+  invitedGroupIds: string[];
   consentAcknowledged: boolean;
 };
 
@@ -185,6 +194,9 @@ function StartConsultationDialog({ onStarted }: { onStarted: () => void }) {
     mode: "video",
     recordingMode: "off",
     invitedUserIds: [],
+    invitedDeviceIds: [],
+    invitedContactIds: [],
+    invitedGroupIds: [],
     consentAcknowledged: false,
   });
   const users = useQuery({
@@ -196,6 +208,39 @@ function StartConsultationDialog({ onStarted }: { onStarted: () => void }) {
         })
       ).data,
   });
+  const contacts = useQuery({
+    queryKey: ["eligible-call-contacts"],
+    queryFn: async () =>
+      (
+        await api.get<PageResponse<Contact>>("/contacts", {
+          params: { page: 1, pageSize: 100, sort: "displayName:asc" },
+        })
+      ).data,
+  });
+  const groups = useQuery({
+    queryKey: ["eligible-call-groups"],
+    queryFn: async () =>
+      (
+        await api.get<PageResponse<ContactGroup>>("/contact-groups", {
+          params: { page: 1, pageSize: 100, sort: "name:asc" },
+        })
+      ).data,
+  });
+  const devices = useQuery({
+    queryKey: ["eligible-call-devices"],
+    queryFn: async () =>
+      (
+        await api.get<PageResponse<Device>>("/devices", {
+          params: { page: 1, pageSize: 100, sort: "label:asc" },
+        })
+      ).data,
+  });
+  const [targetCategory, setTargetCategory] = useState<
+    "users" | "contacts" | "groups" | "devices"
+  >("users");
+  const [groupExpansions, setGroupExpansions] = useState<
+    Record<string, ContactGroup>
+  >({});
   const canRecord = (sessionUser?.permissions ?? []).includes("call.record");
   const eligibleUsers = (users.data?.data ?? []).filter(
     (user) => user.status === "active" && user.id !== sessionUser?.id,
@@ -210,7 +255,11 @@ function StartConsultationDialog({ onStarted }: { onStarted: () => void }) {
     },
   });
   const canSubmit =
-    form.invitedUserIds.length > 0 &&
+    form.invitedUserIds.length +
+      form.invitedDeviceIds.length +
+      form.invitedContactIds.length +
+      form.invitedGroupIds.length >
+      0 &&
     form.consentAcknowledged &&
     !create.isPending;
 
@@ -223,10 +272,33 @@ function StartConsultationDialog({ onStarted }: { onStarted: () => void }) {
     }));
   }
 
+  function toggleTarget(
+    key: "invitedDeviceIds" | "invitedContactIds" | "invitedGroupIds",
+    id: string,
+  ) {
+    setForm((current) => ({
+      ...current,
+      [key]: current[key].includes(id)
+        ? current[key].filter((value) => value !== id)
+        : [...current[key], id],
+    }));
+    if (key === "invitedGroupIds" && !form.invitedGroupIds.includes(id)) {
+      void queryClient
+        .fetchQuery({
+          queryKey: ["contact-group", id],
+          queryFn: async () =>
+            (await api.get<ContactGroup>(`/contact-groups/${id}`)).data,
+        })
+        .then((group) =>
+          setGroupExpansions((current) => ({ ...current, [id]: group })),
+        );
+    }
+  }
+
   return (
     <DialogContent
       title="Start a consultation"
-      description="Invite active teammates in your organization. External device endpoints are introduced in the next delivery phase."
+      description="Choose organization people, contacts, groups, or paired devices. Offline devices remain callable but may not answer."
       className="max-w-2xl"
     >
       <form
@@ -328,23 +400,48 @@ function StartConsultationDialog({ onStarted }: { onStarted: () => void }) {
 
         <fieldset>
           <legend className="flex items-center gap-2 text-[13px] font-medium text-[#28475e]">
-            <UserRound size={15} /> Invite teammates
+            <UserRound size={15} /> Consultation targets
           </legend>
+          <div className="mt-2 grid grid-cols-4 gap-1 rounded-lg bg-[#edf2f5] p-1">
+            {(
+              [
+                ["users", "People", UserRound],
+                ["contacts", "Contacts", ContactRound],
+                ["groups", "Groups", UsersRound],
+                ["devices", "Devices", Glasses],
+              ] as const
+            ).map(([value, label, Icon]) => (
+              <button
+                type="button"
+                key={value}
+                onClick={() => setTargetCategory(value)}
+                aria-pressed={targetCategory === value}
+                className={cn(
+                  "flex cursor-pointer items-center justify-center gap-1.5 rounded-md px-2 py-2 text-[11px]",
+                  targetCategory === value
+                    ? "bg-white font-medium text-[#173b57] shadow-sm"
+                    : "text-[#667987]",
+                )}
+              >
+                <Icon size={13} /> {label}
+              </button>
+            ))}
+          </div>
           <div className="mt-2 max-h-44 overflow-y-auto rounded-lg border border-[#c7d5de]">
-            {users.isPending ? (
+            {targetCategory === "users" && users.isPending ? (
               <p className="p-4 text-[12px] text-[#667987]">
                 Loading available teammates…
               </p>
-            ) : users.isError ? (
+            ) : targetCategory === "users" && users.isError ? (
               <p className="p-4 text-[12px] text-[#874343]">
                 Teammates could not be loaded.
               </p>
-            ) : eligibleUsers.length === 0 ? (
+            ) : targetCategory === "users" && eligibleUsers.length === 0 ? (
               <p className="p-4 text-[12px] text-[#667987]">
                 No other active users are available. Activate a teammate before
                 starting a consultation.
               </p>
-            ) : (
+            ) : targetCategory === "users" ? (
               eligibleUsers.map((user) => {
                 const selected = form.invitedUserIds.includes(user.id);
                 return (
@@ -376,8 +473,75 @@ function StartConsultationDialog({ onStarted }: { onStarted: () => void }) {
                   </button>
                 );
               })
+            ) : targetCategory === "contacts" ? (
+              (contacts.data?.data ?? []).map((contact) => (
+                <TargetRow
+                  key={contact.id}
+                  selected={form.invitedContactIds.includes(contact.id)}
+                  title={contact.displayName}
+                  detail={
+                    contact.email ?? contact.phone ?? "Organization contact"
+                  }
+                  onClick={() => toggleTarget("invitedContactIds", contact.id)}
+                />
+              ))
+            ) : targetCategory === "groups" ? (
+              (groups.data?.data ?? []).map((group) => (
+                <TargetRow
+                  key={group.id}
+                  selected={form.invitedGroupIds.includes(group.id)}
+                  title={group.name}
+                  detail={`${group.memberCount ?? 0} contacts · expands before creation`}
+                  onClick={() => toggleTarget("invitedGroupIds", group.id)}
+                />
+              ))
+            ) : (
+              (devices.data?.data ?? [])
+                .filter((device) => device.status !== "unprovisioned")
+                .map((device) => (
+                  <TargetRow
+                    key={device.id}
+                    selected={form.invitedDeviceIds.includes(device.id)}
+                    title={device.label}
+                    detail={
+                      device.status === "online"
+                        ? `Online · ${device.contact?.displayName ?? "Unassigned"}`
+                        : `${device.lastSeenAt ? `Last seen ${formatDate(device.lastSeenAt)}` : "Offline"} · may not answer`
+                    }
+                    onClick={() => toggleTarget("invitedDeviceIds", device.id)}
+                  />
+                ))
             )}
           </div>
+          {form.invitedGroupIds.length > 0 && (
+            <div className="mt-3 rounded-lg border border-[#b9cedb] bg-[#f6f9fb] p-3">
+              <p className="text-[11px] font-medium text-[#28475e]">
+                Concrete group expansion
+              </p>
+              {form.invitedGroupIds.map((id) => {
+                const group = groupExpansions[id];
+                const memberIds = new Set(
+                  (group?.members ?? []).map((member) => member.id),
+                );
+                const pairedDevices = (devices.data?.data ?? []).filter(
+                  (device) =>
+                    device.status !== "unprovisioned" &&
+                    memberIds.has(device.contactId),
+                );
+                return (
+                  <p key={id} className="mt-1 text-[11px] text-[#667987]">
+                    {group
+                      ? `${group.name}: contacts — ${(group.members ?? []).map((member) => member.displayName).join(", ") || "none"}; paired devices — ${pairedDevices.map((device) => device.label).join(", ") || "none"}`
+                      : "Loading contacts and their paired devices…"}
+                  </p>
+                );
+              })}
+              <p className="mt-2 text-[10px] text-[#667987]">
+                Each named contact and paired device is copied into the
+                invitation list; later group edits cannot change this call.
+              </p>
+            </div>
+          )}
         </fieldset>
 
         <label className="flex cursor-pointer items-start gap-3 rounded-lg border border-[#d8c7a8] bg-[#fbf6ed] p-3">
@@ -411,5 +575,45 @@ function StartConsultationDialog({ onStarted }: { onStarted: () => void }) {
         </div>
       </form>
     </DialogContent>
+  );
+}
+
+function TargetRow({
+  selected,
+  title,
+  detail,
+  onClick,
+}: {
+  selected: boolean;
+  title: string;
+  detail: string;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      aria-pressed={selected}
+      onClick={onClick}
+      className="flex w-full cursor-pointer items-center gap-3 border-b border-[#e1e8ed] px-3 py-2.5 text-left last:border-0 hover:bg-[#f6f9fb]"
+    >
+      <span
+        className={cn(
+          "grid size-5 place-items-center rounded border",
+          selected
+            ? "border-[#3f7ca6] bg-[#3f7ca6] text-white"
+            : "border-[#b8c8d3] bg-white text-transparent",
+        )}
+      >
+        <Check size={13} />
+      </span>
+      <span className="min-w-0">
+        <span className="block text-[13px] font-medium text-[#173b57]">
+          {title}
+        </span>
+        <span className="block truncate text-[11px] text-[#667987]">
+          {detail}
+        </span>
+      </span>
+    </button>
   );
 }

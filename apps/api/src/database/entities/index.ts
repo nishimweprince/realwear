@@ -6,6 +6,10 @@ export * from './call.entity';
 export * from './contact-group.entity';
 export * from './contact.entity';
 export * from './device.entity';
+export * from './device-credential.entity';
+export * from './device-provisioning-code.entity';
+export * from './device-session.entity';
+export * from './control-grant.entity';
 export * from './enums';
 export * from './organization.entity';
 export * from './permission.entity';
@@ -23,6 +27,10 @@ import { Call } from './call.entity';
 import { ContactGroup } from './contact-group.entity';
 import { Contact } from './contact.entity';
 import { Device } from './device.entity';
+import { DeviceCredential } from './device-credential.entity';
+import { DeviceProvisioningCode } from './device-provisioning-code.entity';
+import { DeviceSession } from './device-session.entity';
+import { ControlGrant } from './control-grant.entity';
 import { Organization } from './organization.entity';
 import { MediaWebhookEvent } from './media-webhook-event.entity';
 import { Permission } from './permission.entity';
@@ -40,6 +48,10 @@ export const ENTITIES = [
   Contact,
   ContactGroup,
   Device,
+  DeviceProvisioningCode,
+  DeviceCredential,
+  DeviceSession,
+  ControlGrant,
   Call,
   CallInvitation,
   CallParticipant,

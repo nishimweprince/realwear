@@ -125,3 +125,153 @@ test("two portal users complete a consultation through the fake provider boundar
     await operatorContext.close();
   }
 });
+
+test("operator pairs, calls, and controls a headset with wearer custody", async ({
+  page,
+  request,
+}) => {
+  const apiOrigin = "http://127.0.0.1:3001/api/v1";
+  const login = await request.post(`${apiOrigin}/auth/login`, {
+    data: {
+      organizationSlug: "northstar",
+      email: "admin@northstar.example",
+      password: "ChangeMe123!",
+    },
+  });
+  expect(login.ok()).toBeTruthy();
+  const adminSession = (await login.json()) as { accessToken: string };
+  const adminHeaders = {
+    Authorization: `Bearer ${adminSession.accessToken}`,
+  };
+  const suffix = Date.now().toString().slice(-7);
+  const contactResponse = await request.post(`${apiOrigin}/contacts`, {
+    headers: adminHeaders,
+    data: { displayName: `Playwright wearer ${suffix}` },
+  });
+  expect(contactResponse.ok()).toBeTruthy();
+  const contact = (await contactResponse.json()) as { id: string };
+  const deviceResponse = await request.post(`${apiOrigin}/devices`, {
+    headers: adminHeaders,
+    data: {
+      contactId: contact.id,
+      label: `Playwright HMT ${suffix}`,
+      type: "realwear",
+      identifier: `RW-PW-${suffix}`,
+    },
+  });
+  expect(deviceResponse.ok()).toBeTruthy();
+  const unprovisioned = (await deviceResponse.json()) as {
+    id: string;
+    label: string;
+    identifier: string;
+  };
+
+  await page.goto("/login");
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await page.getByRole("link", { name: "Devices", exact: true }).click();
+  await page
+    .getByRole("button", { name: `Pair ${unprovisioned.label}` })
+    .click();
+  const codeText = await page.locator(".font-mono").textContent();
+  const code = codeText!.replace(/\D/g, "");
+  expect(code).toHaveLength(6);
+  const pair = await request.post(`${apiOrigin}/device-auth/pair`, {
+    data: {
+      organizationSlug: "northstar",
+      identifier: unprovisioned.identifier,
+      code,
+      appVersion: "playwright-1.0",
+    },
+  });
+  expect(pair.ok()).toBeTruthy();
+  const pairedSession = (await pair.json()) as { accessToken: string };
+  await page.getByRole("dialog").getByRole("button", { name: "Close" }).click();
+
+  const deviceHeaders = {
+    Authorization: `Bearer ${pairedSession.accessToken}`,
+  };
+
+  await page.getByRole("link", { name: "Consultations" }).click();
+  await page.getByRole("button", { name: "Start consultation" }).click();
+  const composer = page.getByRole("dialog", { name: "Start a consultation" });
+  await composer.getByRole("button", { name: "Devices" }).click();
+  await composer
+    .getByRole("button", { name: new RegExp(unprovisioned.label) })
+    .click();
+  await composer.getByRole("checkbox").check();
+  await composer
+    .getByRole("button", { name: "Open consultation room" })
+    .click();
+  await expect(page).toHaveURL(/\/calls\/(.+)\/live/);
+  const callId = page.url().match(/\/calls\/([^/]+)\/live/)![1];
+
+  await request.post(
+    `${apiOrigin}/device/calls/${callId}/invitations/respond`,
+    {
+      headers: deviceHeaders,
+      data: { response: "accept" },
+    },
+  );
+  const deviceJoin = await request.post(
+    `${apiOrigin}/device/calls/${callId}/join`,
+    {
+      headers: deviceHeaders,
+      data: {},
+    },
+  );
+  expect(deviceJoin.ok()).toBeTruthy();
+
+  await page.getByRole("button", { name: "Check devices" }).click();
+  await page.getByRole("button", { name: "Join consultation" }).click();
+  await expect(
+    page.getByText(`${unprovisioned.label} · participant`),
+  ).toBeVisible({
+    timeout: 12_000,
+  });
+  await page.getByRole("button", { name: "Request wearer control" }).click();
+  await expect(
+    page.getByText(/requested control; the wearer has not granted it/i),
+  ).toBeVisible();
+
+  const grantsResponse = await request.get(
+    `${apiOrigin}/calls/${callId}/control-grants`,
+    { headers: adminHeaders },
+  );
+  const grants = (await grantsResponse.json()) as { id: string }[];
+  const grantId = grants[0].id;
+  const wearerGrant = await request.post(
+    `${apiOrigin}/device/control-grants/${grantId}/grant`,
+    {
+      headers: deviceHeaders,
+      data: { actions: ["zoom", "torch", "capture"] },
+    },
+  );
+  expect(wearerGrant.ok()).toBeTruthy();
+  await expect(page.getByText(/wearer granted .* custody/i)).toBeVisible({
+    timeout: 8_000,
+  });
+  await page.getByRole("button", { name: "Zoom in" }).click();
+  const confirm = await request.post(
+    `${apiOrigin}/device/control-grants/${grantId}/actions/confirm`,
+    {
+      headers: deviceHeaders,
+      data: {
+        seq: 1,
+        action: "zoom",
+        args: { level: 1.5 },
+        result: { level: 1.5 },
+      },
+    },
+  );
+  expect(confirm.ok()).toBeTruthy();
+  await expect(page.getByText(/holds active camera custody/i)).toBeVisible({
+    timeout: 8_000,
+  });
+  await request.post(`${apiOrigin}/device/control-grants/${grantId}/revoke`, {
+    headers: deviceHeaders,
+    data: {},
+  });
+  await expect(page.getByText("Control revoked", { exact: true })).toBeVisible({
+    timeout: 8_000,
+  });
+});

@@ -7,9 +7,12 @@ import {
 import type { Request } from 'express';
 import { Observable, tap } from 'rxjs';
 import type { AuthenticatedUser } from '../auth/auth.types';
+import type { AuthenticatedDevice } from '../device-gateway/device-auth.types';
 import { AuditService } from './audit.service';
 
-type AuthenticatedRequest = Request & { user?: AuthenticatedUser };
+type AuthenticatedRequest = Request & {
+  user?: AuthenticatedUser | AuthenticatedDevice;
+};
 
 @Injectable()
 export class AuditInterceptor implements NestInterceptor {
@@ -19,6 +22,7 @@ export class AuditInterceptor implements NestInterceptor {
     const request = context.switchToHttp().getRequest<AuthenticatedRequest>();
     if (
       !request.user ||
+      'principalType' in request.user ||
       !['POST', 'PUT', 'PATCH', 'DELETE'].includes(request.method)
     ) {
       return next.handle();

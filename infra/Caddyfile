@@ -5,6 +5,10 @@
     reverse_proxy api:3000
   }
 
+  handle /device-gateway/* {
+    reverse_proxy api:3000
+  }
+
   handle_path /livekit/* {
     reverse_proxy livekit:7880
   }

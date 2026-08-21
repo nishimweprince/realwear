@@ -139,7 +139,7 @@ export function RolesPage() {
                     <span className="flex items-center gap-2 text-[13px] font-normal text-[#173b57]">
                       {role.name}
                       {role.isSystem && (
-                        <span className="equipment-label text-[9px] text-[#667987]">
+                        <span className="equipment-label text-[#667987]">
                           Starter
                         </span>
                       )}

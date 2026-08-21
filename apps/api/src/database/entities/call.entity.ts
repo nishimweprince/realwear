@@ -1,9 +1,17 @@
-import { Column, Entity, Index, ManyToOne, OneToMany } from 'typeorm';
+import {
+  Column,
+  Entity,
+  Index,
+  JoinColumn,
+  ManyToOne,
+  OneToMany,
+} from 'typeorm';
 import { BaseEntity } from '../../common/entities/base.entity';
 import { CallMode, CallStatus, RecordingMode } from './enums';
 import { CallAsset } from './call-asset.entity';
 import { CallInvitation } from './call-invitation.entity';
 import { CallParticipant } from './call-participant.entity';
+import { Device } from './device.entity';
 import { Organization } from './organization.entity';
 
 @Entity('calls')
@@ -17,6 +25,16 @@ export class Call extends BaseEntity {
 
   @Column({ type: 'uuid', nullable: true })
   initiatedByUserId!: string | null;
+
+  @Column({ type: 'uuid', nullable: true })
+  initiatedByDeviceId!: string | null;
+
+  @ManyToOne(() => Device, { onDelete: 'SET NULL', nullable: true })
+  @JoinColumn({ name: 'initiatedByDeviceId' })
+  initiatedByDevice!: Device | null;
+
+  @Column({ type: 'jsonb', default: {} })
+  context!: Record<string, unknown>;
 
   @Column({ type: 'enum', enum: CallMode })
   mode!: CallMode;

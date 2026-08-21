@@ -8,6 +8,8 @@ process.env.JWT_ACCESS_SECRET =
   'test-access-secret-that-is-at-least-32-characters';
 process.env.JWT_REFRESH_SECRET =
   'test-refresh-secret-that-is-also-at-least-32-characters';
+process.env.DEVICE_JWT_SECRET =
+  'test-device-secret-that-is-also-at-least-32-characters';
 process.env.JWT_ACCESS_TTL = '15m';
 process.env.JWT_REFRESH_TTL = '7d';
 process.env.MEDIA_PROVIDER = 'fake';

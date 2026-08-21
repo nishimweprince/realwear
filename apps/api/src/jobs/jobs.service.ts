@@ -4,7 +4,14 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { createReadStream } from 'node:fs';
 import { mkdir, stat, unlink } from 'node:fs/promises';
 import { resolve, sep } from 'node:path';
-import { DataSource, LessThanOrEqual, Repository } from 'typeorm';
+import {
+  DataSource,
+  In,
+  IsNull,
+  LessThanOrEqual,
+  MoreThan,
+  Repository,
+} from 'typeorm';
 import { ASSET_PROVIDER, type AssetProvider } from '../assets/asset-provider';
 import { AuditService } from '../audit/audit.service';
 import {
@@ -15,7 +22,12 @@ import {
   CallStatus,
   RecordingJob,
   RecordingJobStatus,
+  Device,
+  DeviceCredential,
+  DeviceSession,
+  DeviceStatus,
 } from '../database/entities';
+import { ControlGrantsService } from '../calls/control-grants.service';
 import { MEDIA_PROVIDER, type MediaProvider } from '../media/media-provider';
 
 @Injectable()
@@ -23,6 +35,7 @@ export class JobsService {
   private readonly stagingDirectory: string;
   private readonly chunkSize: number;
   private readonly maxAttempts: number;
+  private readonly deviceOfflineAfterMs: number;
 
   constructor(
     private readonly dataSource: DataSource,
@@ -33,6 +46,13 @@ export class JobsService {
     @Inject(ASSET_PROVIDER) private readonly provider: AssetProvider,
     @Inject(MEDIA_PROVIDER) private readonly media: MediaProvider,
     private readonly audit: AuditService,
+    @InjectRepository(DeviceSession)
+    private readonly deviceSessions: Repository<DeviceSession>,
+    @InjectRepository(Device)
+    private readonly devices: Repository<Device>,
+    @InjectRepository(DeviceCredential)
+    private readonly deviceCredentials: Repository<DeviceCredential>,
+    private readonly controls: ControlGrantsService,
     config: ConfigService,
   ) {
     this.stagingDirectory = resolve(
@@ -46,6 +66,54 @@ export class JobsService {
       20_971_520,
     );
     this.maxAttempts = config.get<number>('RECORDING_MAX_ATTEMPTS', 8);
+    this.deviceOfflineAfterMs =
+      config.get<number>('DEVICE_OFFLINE_AFTER_SECONDS', 90) * 1000;
+  }
+
+  async processDevicePresence(now = new Date()) {
+    const threshold = new Date(now.getTime() - this.deviceOfflineAfterMs);
+    const stale = await this.deviceSessions.find({
+      where: {
+        disconnectedAt: IsNull(),
+        lastHeartbeatAt: LessThanOrEqual(threshold),
+      },
+    });
+    if (!stale.length) {
+      await this.controls.lapseExpired();
+      return { staleSessions: 0, devicesMarkedOffline: 0 };
+    }
+    await this.deviceSessions.update(
+      { id: In(stale.map((session) => session.id)) },
+      { disconnectedAt: now },
+    );
+    let devicesMarkedOffline = 0;
+    for (const deviceId of new Set(stale.map((session) => session.deviceId))) {
+      const hasFresh = await this.deviceSessions.exists({
+        where: {
+          deviceId,
+          disconnectedAt: IsNull(),
+          lastHeartbeatAt: MoreThan(threshold),
+        },
+      });
+      if (hasFresh) continue;
+      const provisioned = await this.deviceCredentials.exists({
+        where: { deviceId },
+      });
+      const lastSeenAt = stale
+        .filter((session) => session.deviceId === deviceId)
+        .reduce(
+          (latest, session) =>
+            session.lastHeartbeatAt > latest ? session.lastHeartbeatAt : latest,
+          new Date(0),
+        );
+      await this.devices.update(deviceId, {
+        status: provisioned ? DeviceStatus.Offline : DeviceStatus.Unprovisioned,
+        lastSeenAt,
+      });
+      devicesMarkedOffline += 1;
+    }
+    await this.controls.lapseExpired();
+    return { staleSessions: stale.length, devicesMarkedOffline };
   }
 
   async processDueRecordingJobs(limit = 5) {

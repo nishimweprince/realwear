@@ -11,3 +11,5 @@ screenshots/*.tmp.png
 *.log
 apps/api/data/
 apps/api/.recordings/
+screenshots/
+.cursor/

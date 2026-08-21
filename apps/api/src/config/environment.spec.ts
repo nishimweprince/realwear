@@ -8,6 +8,7 @@ const base = {
   DATABASE_URL: 'postgresql://example:example@localhost:5432/example',
   JWT_ACCESS_SECRET: 'access-secret-with-more-than-32-characters',
   JWT_REFRESH_SECRET: 'refresh-secret-with-more-than-32-characters',
+  DEVICE_JWT_SECRET: 'device-secret-with-more-than-32-characters',
 };
 
 describe('validateEnvironment', () => {

@@ -1,0 +1,9 @@
+<resources>
+    <style name="Theme.Fieldline" parent="android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:fontFamily">sans</item>
+        <item name="android:windowActionModeOverlay">true</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:colorAccent">#3F7CA6</item>
+        <item name="android:windowBackground">#0E2436</item>
+    </style>
+</resources>

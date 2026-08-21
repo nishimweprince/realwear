@@ -6,7 +6,7 @@ import {
 import { InjectRepository } from '@nestjs/typeorm';
 import { Brackets, Repository } from 'typeorm';
 import { PageQueryDto, pageResponse } from '../common/dto/page-query.dto';
-import { Contact, Device } from '../database/entities';
+import { Contact, Device, DeviceStatus } from '../database/entities';
 import { CreateDeviceDto, UpdateDeviceDto } from './dto/device.dto';
 
 @Injectable()
@@ -90,8 +90,8 @@ export class DevicesService {
         label: input.label.trim(),
         type: input.type,
         identifier: input.identifier.trim(),
-        status: input.status,
-        appVersion: input.appVersion?.trim() ?? null,
+        status: DeviceStatus.Unprovisioned,
+        appVersion: null,
         lastSeenAt: null,
       }),
     );
@@ -115,10 +115,7 @@ export class DevicesService {
     if (input.label) device.label = input.label.trim();
     if (input.type) device.type = input.type;
     if (input.identifier) device.identifier = input.identifier.trim();
-    if (input.status) device.status = input.status;
-    if (input.appVersion !== undefined) {
-      device.appVersion = input.appVersion.trim();
-    }
+    // Presence and reported app version are gateway-owned operational facts.
     return this.devices.save(device);
   }
 

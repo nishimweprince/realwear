@@ -1,6 +1,5 @@
 import { Type } from 'class-transformer';
 import {
-  ArrayMinSize,
   ArrayUnique,
   IsArray,
   IsBoolean,
@@ -29,11 +28,52 @@ export class CreateCallDto {
   @IsBoolean()
   consentAcknowledged!: boolean;
 
+  @IsOptional()
   @IsArray()
-  @ArrayMinSize(1)
   @ArrayUnique()
   @IsUUID('4', { each: true })
-  invitedUserIds!: string[];
+  invitedUserIds: string[] = [];
+
+  @IsOptional()
+  @IsArray()
+  @ArrayUnique()
+  @IsUUID('4', { each: true })
+  invitedDeviceIds: string[] = [];
+
+  @IsOptional()
+  @IsArray()
+  @ArrayUnique()
+  @IsUUID('4', { each: true })
+  invitedContactIds: string[] = [];
+
+  @IsOptional()
+  @IsArray()
+  @ArrayUnique()
+  @IsUUID('4', { each: true })
+  invitedGroupIds: string[] = [];
+}
+
+export class DeviceCreateCallDto {
+  @IsEnum(CallMode)
+  mode!: CallMode;
+
+  @IsOptional()
+  @IsArray()
+  @ArrayUnique()
+  @IsUUID('4', { each: true })
+  invitedUserIds: string[] = [];
+
+  @IsOptional()
+  @IsArray()
+  @ArrayUnique()
+  @IsUUID('4', { each: true })
+  invitedDeviceIds: string[] = [];
+
+  @IsOptional()
+  @IsArray()
+  @ArrayUnique()
+  @IsUUID('4', { each: true })
+  invitedContactIds: string[] = [];
 }
 
 export enum InvitationResponse {
