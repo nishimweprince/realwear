@@ -1,4 +1,4 @@
-import type { HardwareProfile } from "../../api/types";
+import type { CollectedHardwareProfile } from "../../api/types";
 
 interface UserAgentData {
   mobile?: boolean;
@@ -27,7 +27,7 @@ function userAgentData(): UserAgentData | undefined {
  * getUserMedia grant, and we deliberately do not ask for one: enrolling a
  * device should never raise a camera or microphone prompt.
  */
-export async function collectHardwareProfile(): Promise<HardwareProfile> {
+export async function collectHardwareProfile(): Promise<CollectedHardwareProfile> {
   const uaData = userAgentData();
   let highEntropy: Awaited<
     ReturnType<NonNullable<UserAgentData["getHighEntropyValues"]>>
@@ -44,7 +44,7 @@ export async function collectHardwareProfile(): Promise<HardwareProfile> {
     highEntropy = {};
   }
 
-  let media: HardwareProfile["media"] = null;
+  let media: CollectedHardwareProfile["media"] = null;
   try {
     const devices = await navigator.mediaDevices?.enumerateDevices();
     if (devices) {
@@ -90,12 +90,11 @@ export async function collectHardwareProfile(): Promise<HardwareProfile> {
     languages: [...(navigator.languages ?? [])].slice(0, 10),
     timeZone,
     media,
-    capturedFrom: "browser",
   };
 }
 
 /** Human-readable one-liner for the detected endpoint, for display only. */
-export function describeHardware(profile: HardwareProfile) {
+export function describeHardware(profile: CollectedHardwareProfile) {
   const parts = [
     profile.model,
     [profile.platform, profile.platformVersion].filter(Boolean).join(" ") ||

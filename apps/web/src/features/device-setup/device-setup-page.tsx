@@ -8,7 +8,7 @@ import { z } from "zod";
 import { apiErrorMessage, publicApi } from "../../api/client";
 import type {
   ClaimedEnrollment,
-  HardwareProfile,
+  CollectedHardwareProfile,
   ResolvedEnrollment,
 } from "../../api/types";
 import { FormError, TextField } from "../../components/form/fields";
@@ -39,7 +39,7 @@ type SetupForm = z.infer<typeof schema>;
 export function DeviceSetupPage() {
   const [params] = useSearchParams();
   const token = params.get("t") ?? "";
-  const [profile, setProfile] = useState<HardwareProfile | null>(null);
+  const [profile, setProfile] = useState<CollectedHardwareProfile | null>(null);
   const [enrolled, setEnrolled] = useState<StoredDeviceCredential | null>(() =>
     readDeviceCredential(),
   );
@@ -187,7 +187,7 @@ function ReviewPanel({
   onSubmit,
 }: {
   invitation: ResolvedEnrollment;
-  profile: HardwareProfile | null;
+  profile: CollectedHardwareProfile | null;
   pending: boolean;
   error?: string;
   onSubmit: (values: SetupForm) => void;
@@ -248,9 +248,7 @@ function ReviewPanel({
               <SpecRow
                 label="Memory"
                 value={
-                  profile.deviceMemoryGb
-                    ? `${profile.deviceMemoryGb} GB`
-                    : null
+                  profile.deviceMemoryGb ? `${profile.deviceMemoryGb} GB` : null
                 }
               />
               <SpecRow

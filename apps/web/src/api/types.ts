@@ -69,8 +69,11 @@ export interface ContactGroup extends EntityBase {
   memberCount?: number;
 }
 
-// Mirrors HardwareProfile in apps/api/src/database/entities/device.entity.ts.
-export interface HardwareProfile {
+// What the browser can observe and is allowed to send to the server. Mirrors
+// HardwareProfileDto in apps/api/src/device-gateway/dto/device-auth.dto.ts —
+// the API's ValidationPipe rejects unknown properties, so this must not gain
+// fields the DTO doesn't declare.
+export interface CollectedHardwareProfile {
   userAgent: string | null;
   platform: string | null;
   platformVersion: string | null;
@@ -87,6 +90,13 @@ export interface HardwareProfile {
     audioInputs: number;
     audioOutputs: number;
   } | null;
+}
+
+// The persisted/returned shape, mirroring HardwareProfile in
+// apps/api/src/database/entities/device.entity.ts. capturedFrom is assigned
+// server-side (see toHardwareProfile in device-auth.service.ts), never sent
+// by the client.
+export interface HardwareProfile extends CollectedHardwareProfile {
   capturedFrom: "browser";
 }
 

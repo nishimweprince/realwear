@@ -67,7 +67,8 @@ describe("DeviceSetupPage", () => {
 
   it("claims with the operator's own identifier and persists the credential", async () => {
     post.mockImplementation((url: string) => {
-      if (url.endsWith("/resolve")) return Promise.resolve({ data: invitation });
+      if (url.endsWith("/resolve"))
+        return Promise.resolve({ data: invitation });
       if (url.endsWith("/claim"))
         return Promise.resolve({
           data: {

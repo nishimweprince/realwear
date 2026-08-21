@@ -25,7 +25,7 @@ describe("collectHardwareProfile", () => {
     expect(profile.media).toBeNull();
     expect(profile.browserBrands).toEqual([]);
     expect(profile.languages).toEqual(["en-GB"]);
-    expect(profile.capturedFrom).toBe("browser");
+    expect(profile).not.toHaveProperty("capturedFrom");
   });
 
   it("reads high-entropy client hints and counts media devices without requesting labels", async () => {
@@ -72,7 +72,9 @@ describe("collectHardwareProfile", () => {
 
   it("survives an enumerateDevices rejection", async () => {
     stubNavigator({
-      mediaDevices: { enumerateDevices: vi.fn().mockRejectedValue(new Error("blocked")) },
+      mediaDevices: {
+        enumerateDevices: vi.fn().mockRejectedValue(new Error("blocked")),
+      },
     });
 
     await expect(collectHardwareProfile()).resolves.toMatchObject({
@@ -97,7 +99,6 @@ describe("describeHardware", () => {
         languages: [],
         timeZone: null,
         media: null,
-        capturedFrom: "browser",
       }),
     ).toBe("Unrecognized endpoint");
   });

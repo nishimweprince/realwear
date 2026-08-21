@@ -2,6 +2,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ColumnDef } from "@tanstack/react-table";
 import {
+  Check,
   Copy,
   Glasses,
   Globe2,
@@ -12,7 +13,7 @@ import {
   Unplug,
 } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { FormProvider, useForm } from "react-hook-form";
 import { z } from "zod";
 import { api, apiErrorMessage } from "../../api/client";
@@ -330,6 +331,12 @@ function EnrollmentDialog({
   const [method, setMethod] = useState<SetupMethod>(
     value.device.type === "realwear" ? "code" : "qr",
   );
+  const [copied, setCopied] = useState(false);
+  useEffect(() => {
+    if (!copied) return;
+    const timer = window.setTimeout(() => setCopied(false), 1800);
+    return () => window.clearTimeout(timer);
+  }, [copied]);
   const revoke = useMutation({
     mutationFn: () =>
       api.delete(`/devices/${value.device.id}/provisioning-codes/current`),
@@ -353,7 +360,10 @@ function EnrollmentDialog({
               type="button"
               role="tab"
               aria-selected={method === option.value}
-              onClick={() => setMethod(option.value)}
+              onClick={() => {
+                setMethod(option.value);
+                setCopied(false);
+              }}
               className={cn(
                 "flex-1 rounded px-3 py-1.5 text-[12px] text-[#667987]",
                 method === option.value &&
@@ -385,7 +395,9 @@ function EnrollmentDialog({
           )}
           {method === "code" && (
             <>
-              <p className="equipment-label text-[#667987]">Provisioning code</p>
+              <p className="equipment-label text-[#667987]">
+                Provisioning code
+              </p>
               <p className="mt-3 font-mono text-4xl tracking-[.25em] text-[#173b57]">
                 {value.invitation.code.slice(0, 3)}{" "}
                 {value.invitation.code.slice(3)}
@@ -417,14 +429,17 @@ function EnrollmentDialog({
           <Button
             variant="secondary"
             onClick={() =>
-              void navigator.clipboard.writeText(
-                method === "code"
-                  ? value.invitation.code
-                  : value.invitation.setupUrl,
-              )
+              void navigator.clipboard
+                .writeText(
+                  method === "code"
+                    ? value.invitation.code
+                    : value.invitation.setupUrl,
+                )
+                .then(() => setCopied(true))
             }
           >
-            <Copy size={15} /> {method === "code" ? "Copy code" : "Copy link"}
+            {copied ? <Check size={15} /> : <Copy size={15} />}{" "}
+            {copied ? "Copied" : method === "code" ? "Copy code" : "Copy link"}
           </Button>
           <Button
             variant="danger"
