@@ -4,6 +4,7 @@ coverage/
 .vite/
 .env
 .env.local
+deploy/
 .DS_Store
 playwright-report/
 test-results/
