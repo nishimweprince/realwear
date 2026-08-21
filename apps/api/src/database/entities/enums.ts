@@ -1,0 +1,72 @@
+export enum OrganizationStatus {
+  Active = 'active',
+  Suspended = 'suspended',
+}
+
+export enum UserStatus {
+  Invited = 'invited',
+  Active = 'active',
+  Disabled = 'disabled',
+}
+
+export enum DeviceType {
+  RealWear = 'realwear',
+  Web = 'web',
+  Mobile = 'mobile',
+  Other = 'other',
+}
+
+export enum DeviceStatus {
+  Unprovisioned = 'unprovisioned',
+  Online = 'online',
+  Offline = 'offline',
+}
+
+export enum CallMode {
+  Audio = 'audio',
+  Video = 'video',
+}
+
+export enum RecordingMode {
+  Off = 'off',
+  Screenshots = 'screenshots',
+  Full = 'full',
+}
+
+export enum CallStatus {
+  Created = 'created',
+  Ringing = 'ringing',
+  Active = 'active',
+  Ended = 'ended',
+  Failed = 'failed',
+}
+
+export enum ParticipantType {
+  User = 'user',
+  Device = 'device',
+  Contact = 'contact',
+}
+
+export enum ParticipantRole {
+  Host = 'host',
+  Participant = 'participant',
+  Observer = 'observer',
+}
+
+export enum AssetType {
+  Screenshot = 'screenshot',
+  Recording = 'recording',
+}
+
+export enum AssetResourceType {
+  Image = 'image',
+  Video = 'video',
+  Raw = 'raw',
+}
+
+export enum AssetStatus {
+  Pending = 'pending',
+  Ready = 'ready',
+  Failed = 'failed',
+  Deleted = 'deleted',
+}

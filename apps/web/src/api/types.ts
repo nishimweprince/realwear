@@ -1,0 +1,153 @@
+export interface PageMeta {
+  page: number;
+  pageSize: number;
+  total: number;
+  pageCount: number;
+}
+
+export interface PageResponse<T> {
+  data: T[];
+  meta: PageMeta;
+}
+
+export interface SessionUser {
+  id: string;
+  organizationId: string;
+  email: string;
+  firstName: string;
+  lastName: string;
+  organizationName: string;
+  organizationSlug: string;
+  roles: string[];
+  permissions: string[];
+}
+
+export interface EntityBase {
+  id: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface Role {
+  id: string;
+  name: string;
+  description: string;
+  isSystem: boolean;
+  permissions: Permission[];
+}
+
+export interface Permission {
+  id: string;
+  key: string;
+  resource: string;
+  action: string;
+  description: string;
+}
+
+export interface User extends EntityBase {
+  email: string;
+  firstName: string;
+  lastName: string;
+  status: "invited" | "active" | "disabled";
+  lastLoginAt: string | null;
+  roles: Role[];
+}
+
+export interface Contact extends EntityBase {
+  displayName: string;
+  email: string | null;
+  phone: string | null;
+  externalRef: string | null;
+  metadata: Record<string, unknown>;
+  deviceCount?: number;
+}
+
+export interface ContactGroup extends EntityBase {
+  name: string;
+  description: string;
+  members?: Contact[];
+  memberCount?: number;
+}
+
+export interface Device extends EntityBase {
+  contactId: string;
+  label: string;
+  type: "realwear" | "web" | "mobile" | "other";
+  identifier: string;
+  status: "unprovisioned" | "online" | "offline";
+  lastSeenAt: string | null;
+  appVersion: string | null;
+  contact: Contact;
+}
+
+export interface Call extends EntityBase {
+  initiatedByUserId: string | null;
+  mode: "audio" | "video";
+  recordingMode: "off" | "screenshots" | "full";
+  status: "created" | "ringing" | "active" | "ended" | "failed";
+  roomName: string | null;
+  startedAt: string | null;
+  endedAt: string | null;
+  endReason: string | null;
+  participantCount?: number;
+  assetCount?: number;
+}
+
+export interface CallParticipant {
+  id: string;
+  participantType: "user" | "device" | "contact";
+  userId: string | null;
+  deviceId: string | null;
+  contactId: string | null;
+  joinedAt: string | null;
+  leftAt: string | null;
+  role: "host" | "participant" | "observer";
+}
+
+export interface CallAsset {
+  id: string;
+  type: "screenshot" | "recording";
+  resourceType: "image" | "video" | "raw";
+  format: string | null;
+  sizeBytes: string | null;
+  capturedAt: string | null;
+  status: "pending" | "ready" | "failed" | "deleted";
+}
+
+export interface AuditLog {
+  id: string;
+  actorUserId: string | null;
+  action: string;
+  targetType: string;
+  targetId: string | null;
+  ip: string | null;
+  context: Record<string, unknown>;
+  createdAt: string;
+}
+
+export interface Organization {
+  id: string;
+  name: string;
+  slug: string;
+  status: "active" | "suspended";
+  settings: {
+    defaultRecordingMode: "off" | "screenshots" | "full";
+    retentionDays: number;
+    timezone: string;
+  };
+}
+
+export interface ReadinessStage {
+  key: string;
+  label: string;
+  complete: boolean;
+  evidence: string;
+  href: string;
+  action: string;
+}
+
+export interface Readiness {
+  ready: boolean;
+  stages: ReadinessStage[];
+  nextAction: ReadinessStage | null;
+}

@@ -1,0 +1,12 @@
+node_modules/
+dist/
+coverage/
+.vite/
+.env
+.env.local
+.DS_Store
+playwright-report/
+test-results/
+screenshots/*.tmp.png
+*.log
+apps/api/data/
