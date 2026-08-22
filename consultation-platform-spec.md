@@ -111,12 +111,12 @@ flowchart TB
 
 ## 5. Phased roadmap
 
-| Phase       | Theme                     | Delivers                                                                                                                                                       |
-| ----------- | ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Phase 1** | Control plane             | Backend + web portal: orgs, users, RBAC, contacts, groups, devices, auth, audit. Call/asset schema stubbed.                                                    |
-| **Phase 2** | Communication             | Media adapter + LiveKit, multi-party portal-initiated calls, presence, participant logging via webhooks, screenshots, configurable recording, asset gallery.   |
-| **Phase 3** | RealWear + remote control | Native headset app, device pairing/provisioning, presence from devices, observer-controlled camera (zoom, flashlight, record).                                 |
-| **Phase 4** | Platform administration   | Separate platform identity, MFA, tenant provisioning/suspension/deletion, operational aggregates, platform RBAC, and platform audit. No tenant-content access. |
+| Phase       | Theme                     | Delivers                                                                                                                                                                                                  |
+| ----------- | ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Phase 1** | Control plane             | Backend + web portal: orgs, users, RBAC, contacts, groups, devices, auth, audit. Call/asset schema stubbed.                                                                                               |
+| **Phase 2** | Communication             | Media adapter + LiveKit, multi-party calls, required agendas, derived recipient queues and client-scoped switching, participant logging via webhooks, screenshots, configurable recording, asset gallery. |
+| **Phase 3** | RealWear + remote control | Native headset app, device pairing/provisioning, presence from devices, observer-controlled camera (zoom, flashlight, record).                                                                            |
+| **Phase 4** | Platform administration   | Separate platform identity, MFA, tenant provisioning/suspension/deletion, operational aggregates, platform RBAC, and platform audit. No tenant-content access.                                            |
 
 ---
 
@@ -193,7 +193,7 @@ All entities share a base of `id` (uuid), `createdAt`, `updatedAt`, and a soft-d
 
 **Call** (schema created in Phase 1, populated in Phase 2)
 
-- `organizationId`, `initiatedByUserId`, `mode` (`audio` | `video`), `recordingMode` (`off` | `screenshots` | `full`), `status` (`created` | `ringing` | `active` | `ended` | `failed`), `roomName` (media-plane room id), `startedAt`, `endedAt`, `endReason`.
+- `organizationId`, `initiatedByUserId`, `initiatedByDeviceId`, `agenda` (immutable trimmed plain text, 1–500 characters for all new calls; nullable only for legacy history), `mode` (`audio` | `video`), `recordingMode` (`off` | `screenshots` | `full`), `status` (`created` | `ringing` | `active` | `ended` | `failed`), `roomName` (media-plane room id), `startedAt`, `endedAt`, `endReason`.
 
 **CallParticipant**
 
@@ -385,6 +385,8 @@ export interface MediaProvider {
 
 ## 13. Call lifecycle
 
+Recipient queues are derived from actionable invitations in stable FIFO order and do not add a queue table or call status. A client switches by authorizing the target, leaving its own current participant session without ending that call, and connecting to the target; the previous call remains rejoinable while active. The complete contract and recovery sequence are in [`docs/consultation-queues-architecture.md`](docs/consultation-queues-architecture.md), with UI decisions in [`docs/consultation-queues-design-note.md`](docs/consultation-queues-design-note.md).
+
 ```mermaid
 stateDiagram-v2
     [*] --> created: operator starts call
@@ -400,7 +402,7 @@ stateDiagram-v2
 **Initiation flow (portal-initiated, v1)**
 
 1. Operator selects a contact/device (or a group) and starts an audio or video call.
-2. Backend creates a `Call` row, calls `MediaProvider.createRoom`, sets status `created`.
+2. Backend validates and stores the immutable agenda, creates a `Call` row, calls `MediaProvider.createRoom`, and sets status `created`.
 3. Backend issues a join token for the operator and returns room details; the operator's browser connects to the SFU.
 4. Invited endpoints are notified (Phase 3 devices via push; in v1, other web participants via a join link or in-app invite) and receive their own scoped tokens.
 5. Status transitions to `ringing`, then `active` on first remote join.

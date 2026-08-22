@@ -264,6 +264,8 @@ function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
 
 export function AppShell() {
   const { user } = useAuth();
+  const { pathname } = useLocation();
+  const inLiveConsultation = /^\/calls\/[^/]+\/live$/.test(pathname);
   const [mobileNavigationOpen, setMobileNavigationOpen] = useState(false);
   return (
     <div className="min-h-screen bg-[#f6f9fb]">
@@ -311,11 +313,10 @@ export function AppShell() {
           </span>
         </div>
         <div className="mx-auto w-full max-w-[1480px] px-4 py-5 sm:px-6 sm:py-7 lg:px-8">
-          <InvitationCenter />
+          {!inLiveConsultation && <InvitationCenter />}
           <Outlet />
         </div>
       </main>
     </div>
   );
 }
-

@@ -21,6 +21,7 @@ The API creates rooms, issues five-minute participant grants, validates raw sign
 
 ## Call and invitation lifecycle
 
+- Every new call requires an immutable 1–500 character agenda. Agenda-driven recipient queues are derived from actionable invitations rather than stored as a parallel lifecycle; see [consultation-queues-architecture.md](./consultation-queues-architecture.md).
 - `created -> ringing` occurs only after the media provider creates the room. Provider setup failure compensates by ending the room when possible and marks the call `failed`.
 - Invitations are limited to active users in the initiating user’s organization and expire after 15 minutes by default. Each participant receives their own token only after accepting/joining.
 - The host’s provider-confirmed join is logged, but the call remains `ringing`. The first invited participant’s verified media webhook moves it to `active` and sets `startedAt`.
@@ -67,6 +68,7 @@ Start the full stack with `docker compose up --build -d`. Caddy provisions local
 
 - Run migrations and the idempotent seed, then sign in as the demo admin and operator in separate browsers.
 - Start a video consultation, accept the in-app invite, grant camera/microphone access, and confirm both browsers connect.
+- Start two consultations with distinct agendas for one recipient, confirm FIFO order, switch and rejoin without ending either call, and verify a rejected target leaves the current room connected.
 - Confirm PostgreSQL changes `ringing -> active`, records distinct participant SIDs, and accepts a duplicate webhook only once.
 - In screenshot mode, capture a still, open it from the evidence rail, and verify Cloudinary reports authenticated delivery.
 - In full mode, confirm Egress writes an MP4, the worker marks the job completed, the staging file disappears, and protected playback opens.

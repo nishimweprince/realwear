@@ -4,6 +4,8 @@ import org.json.JSONObject
 
 enum class ControlAction { ZOOM, TORCH, CAPTURE }
 
+data class QuickAgenda(val command: String, val agenda: String)
+
 data class ControlFrame(
     val version: Int,
     val grantId: String,
@@ -58,12 +60,19 @@ sealed interface HeadsetScreen {
         val callId: String,
         val caller: String,
         val organization: String,
+        val agenda: String,
         val captureMode: String,
     ) : HeadsetScreen
-    data class Waiting(val target: String, val state: String) : HeadsetScreen
+    data class Waiting(val target: String, val agenda: String, val state: String) : HeadsetScreen
     data class Targets(val targets: List<Pair<String, String>>) : HeadsetScreen
+    data class Agendas(
+        val target: String,
+        val userId: String,
+        val choices: List<QuickAgenda>,
+    ) : HeadsetScreen
     data class Active(
         val callId: String,
+        val agenda: String,
         val participants: String,
         val custody: String,
         val confirmation: String = "Camera under wearer control",

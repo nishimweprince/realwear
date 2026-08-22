@@ -63,8 +63,9 @@ class FieldlineClient(context: Context) {
 
     suspend fun join(callId: String) = post("/device/calls/$callId/join", JSONObject())
 
-    suspend fun startCall(userIds: List<String>) =
+    suspend fun startCall(userIds: List<String>, agenda: String) =
         post("/device/calls", JSONObject()
+            .put("agenda", agenda.trim())
             .put("mode", "video")
             .put("invitedUserIds", JSONArray(userIds)))
 

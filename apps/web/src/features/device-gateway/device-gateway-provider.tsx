@@ -54,6 +54,9 @@ function isCallRingPayload(
 ): payload is Record<string, unknown> & CallRingPayload {
   return (
     typeof payload.callId === "string" &&
+    typeof payload.agenda === "string" &&
+    payload.agenda.trim().length > 0 &&
+    typeof payload.callerName === "string" &&
     (payload.mode === "audio" || payload.mode === "video") &&
     typeof payload.expiresInSeconds === "number" &&
     (payload.recordingMode === "off" ||

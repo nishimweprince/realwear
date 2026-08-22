@@ -186,7 +186,9 @@ function SetupShell({
       <section className={wide ? "w-full max-w-6xl" : "w-full max-w-[460px]"}>
         <div className="mb-5">
           <div className="text-lg font-medium text-[#173b57]">FIELDLINE</div>
-          <div className="equipment-label mt-1 text-[#667987]">Device setup</div>
+          <div className="equipment-label mt-1 text-[#667987]">
+            Device setup
+          </div>
         </div>
         <div className="rounded-lg border border-[#d7e1e8] bg-white shadow-[0_12px_34px_rgba(23,59,87,.08)]">
           {children}

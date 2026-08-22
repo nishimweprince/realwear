@@ -38,6 +38,7 @@ import { Select } from "../../components/ui/select";
 import { useAuth } from "../auth/auth-context";
 import { cn } from "../../lib/utils";
 import { formatDate, formatDuration } from "../../lib/utils";
+import { AgendaField } from "./agenda-field";
 
 export function CallsPage() {
   const [state, setState] = useTableState("createdAt:desc");
@@ -65,10 +66,11 @@ export function CallsPage() {
               <Video size={16} />
             </div>
             <div>
-              <div className="font-medium capitalize">
-                {row.original.mode} consultation
+              <div className="max-w-[30rem] font-medium text-[#173b57]">
+                {row.original.agenda?.trim() || "Agenda not recorded"}
               </div>
               <div className="mt-0.5 text-[11px] text-[#667987]">
+                <span className="capitalize">{row.original.mode}</span> ·{" "}
                 {row.original.id.slice(0, 8).toUpperCase()}
               </div>
             </div>
@@ -194,6 +196,7 @@ export function CallsPage() {
 }
 
 type StartCallForm = {
+  agenda: string;
   mode: "audio" | "video";
   recordingMode: "off" | "screenshots" | "full";
   targets: ConsultationTargetSelection[];
@@ -205,6 +208,7 @@ function StartConsultationDialog({ onStarted }: { onStarted: () => void }) {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [form, setForm] = useState<StartCallForm>({
+    agenda: "",
     mode: "video",
     recordingMode: "off",
     targets: [],
@@ -235,7 +239,10 @@ function StartConsultationDialog({ onStarted }: { onStarted: () => void }) {
   const canRecord = (sessionUser?.permissions ?? []).includes("call.record");
   const preview = useQuery({
     queryKey: ["consultation-preview", form],
-    enabled: form.targets.length > 0,
+    enabled:
+      form.targets.length > 0 &&
+      form.agenda.trim().length > 0 &&
+      form.agenda.trim().length <= 500,
     queryFn: async () =>
       (await api.post<ConsultationPreview>("/calls/preview", form)).data,
   });
@@ -249,6 +256,8 @@ function StartConsultationDialog({ onStarted }: { onStarted: () => void }) {
     },
   });
   const canSubmit =
+    form.agenda.trim().length > 0 &&
+    form.agenda.trim().length <= 500 &&
     form.targets.length > 0 &&
     (form.recordingMode === "off" || form.consentAcknowledged) &&
     preview.isSuccess &&
@@ -296,6 +305,11 @@ function StartConsultationDialog({ onStarted }: { onStarted: () => void }) {
           if (canSubmit) create.mutate();
         }}
       >
+        <AgendaField
+          value={form.agenda}
+          onChange={(agenda) => setForm((current) => ({ ...current, agenda }))}
+        />
+
         <fieldset>
           <legend className="text-[13px] font-medium text-[#28475e]">
             Consultation channel
@@ -612,6 +626,9 @@ export function ConsultationPreviewPanel({
           {preview.data.deliveryCount} endpoints
         </p>
       </div>
+      <p className="mt-2 border-l-2 border-[#3f7ca6] pl-2 text-[12px] font-medium leading-5 text-[#173b57]">
+        {preview.data.agenda}
+      </p>
       <div className="mt-2 space-y-2">
         {preview.data.invitees.map((invitee) => (
           <div key={invitee.identityKey} className="text-[11px] text-[#435d70]">

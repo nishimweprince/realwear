@@ -1,4 +1,4 @@
-import { Type } from 'class-transformer';
+import { Transform, Type } from 'class-transformer';
 import {
   ArrayMaxSize,
   ArrayUnique,
@@ -9,8 +9,10 @@ import {
   IsOptional,
   IsString,
   IsUUID,
+  MaxLength,
   Max,
   Min,
+  MinLength,
   ValidateNested,
 } from 'class-validator';
 import {
@@ -20,7 +22,17 @@ import {
 } from '../../database/entities';
 import { ConsultationTargetSelectionDto } from './consultation-target.dto';
 
+function trimAgenda(value: unknown) {
+  return typeof value === 'string' ? value.trim() : value;
+}
+
 export class CreateCallDto {
+  @Transform(({ value }) => trimAgenda(value as unknown))
+  @IsString({ message: 'Agenda must be text' })
+  @MinLength(1, { message: 'Agenda is required' })
+  @MaxLength(500, { message: 'Agenda must be 500 characters or fewer' })
+  agenda!: string;
+
   @IsEnum(CallMode)
   mode!: CallMode;
 
@@ -64,6 +76,12 @@ export class CreateCallDto {
 }
 
 export class DeviceCreateCallDto {
+  @Transform(({ value }) => trimAgenda(value as unknown))
+  @IsString({ message: 'Agenda must be text' })
+  @MinLength(1, { message: 'Agenda is required' })
+  @MaxLength(500, { message: 'Agenda must be 500 characters or fewer' })
+  agenda!: string;
+
   @IsEnum(CallMode)
   mode!: CallMode;
 
@@ -107,6 +125,12 @@ export enum InvitationResponse {
 export class RespondInvitationDto {
   @IsEnum(InvitationResponse)
   response!: InvitationResponse;
+}
+
+export class LeaveCallDto {
+  @IsOptional()
+  @IsUUID('4')
+  switchToCallId?: string;
 }
 
 export class CompleteScreenshotDto {

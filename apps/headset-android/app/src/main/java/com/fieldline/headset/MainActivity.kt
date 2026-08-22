@@ -96,7 +96,10 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
                 show(pairing.copy(code = pairing.code.dropLast(1)))
             }
             command == "Pair device" && screen is HeadsetScreen.Pairing -> pair()
-            command == "Accept call" && screen is HeadsetScreen.Ring -> acceptCall((screen as HeadsetScreen.Ring).callId)
+            command == "Accept call" && screen is HeadsetScreen.Ring -> {
+                val ring = screen as HeadsetScreen.Ring
+                acceptCall(ring.callId, ring.agenda)
+            }
             command == "Decline" && screen is HeadsetScreen.Ring -> declineCall((screen as HeadsetScreen.Ring).callId)
             command == "Grant control" && pendingGrantId != null -> grantControl(pendingGrantId!!)
             command == "Stop control" && activeGrantId != null -> revokeControl(activeGrantId!!)
@@ -106,8 +109,14 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
                 val target = (screen as HeadsetScreen.Targets).targets.firstOrNull {
                     command == "Call ${it.first}"
                 }
-                if (target != null) startDeviceCall(target.first, target.second)
+                if (target != null) show(HeadsetScreen.Agendas(target.first, target.second, QUICK_AGENDAS))
             }
+            screen is HeadsetScreen.Agendas && command.startsWith("Agenda ") -> {
+                val agendas = screen as HeadsetScreen.Agendas
+                val choice = agendas.choices.firstOrNull { command == "Agenda ${it.command}" }
+                if (choice != null) startDeviceCall(agendas.target, agendas.userId, choice.agenda)
+            }
+            command == "Back" && screen is HeadsetScreen.Agendas -> show(HeadsetScreen.Targets(DEVICE_CALL_TARGETS))
             command == "End call" && screen is HeadsetScreen.Active -> {
                 media.disconnect(); show(HeadsetScreen.Message("Call ended", "You left the consultation.", "Say \"Call target\""))
             }
@@ -123,14 +132,14 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
             .onFailure { show(pairing.copy(message = "${it.message}. Say the code again.")) }
     }
 
-    private fun acceptCall(callId: String) = lifecycleScope.launch {
+    private fun acceptCall(callId: String, agenda: String) = lifecycleScope.launch {
         runCatching {
             client.respond(callId, "accept")
             val joined = client.join(callId)
             val connection = joined.getJSONObject("connection")
             media.connect(connection.getString("url"), connection.getString("token"))
         }.onSuccess {
-            show(HeadsetScreen.Active(callId, "Remote participant connected", "You hold camera"))
+            show(HeadsetScreen.Active(callId, agenda, "Remote participant connected", "You hold camera"))
         }.onFailure { show(HeadsetScreen.Message("Call unavailable", it.message ?: "Join failed", "Say \"Try again\"")) }
     }
 
@@ -139,10 +148,10 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
         show(HeadsetScreen.Message("Call declined", "The caller was notified.", "Waiting for another call"))
     }
 
-    private fun startDeviceCall(name: String, userId: String) = lifecycleScope.launch {
-        show(HeadsetScreen.Waiting(name, "Calling · waiting for answer"))
+    private fun startDeviceCall(name: String, userId: String, agenda: String) = lifecycleScope.launch {
+        show(HeadsetScreen.Waiting(name, agenda, "Calling · waiting for answer"))
         runCatching {
-            val created = client.startCall(listOf(userId))
+            val created = client.startCall(listOf(userId), agenda)
             val connection = created.getJSONObject("connection")
             media.connect(connection.getString("url"), connection.getString("token"))
         }.onFailure {
@@ -204,6 +213,7 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
                     payload.getString("callId"),
                     payload.optString("callerName", "Organization colleague"),
                     WORKSPACE,
+                    payload.optString("agenda", "Agenda not recorded"),
                     payload.optString("recordingMode", "off"),
                 ))
             }
@@ -261,18 +271,32 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
             }
             is HeadsetScreen.Ring -> {
                 root.addView(line("INCOMING ${value.captureMode.uppercase()} CALL", 22, Color.rgb(216, 183, 116)))
-                root.addView(line(value.caller, 34, Color.WHITE)); root.addView(line(value.organization, 22, Color.rgb(159, 179, 192)))
+                root.addView(line(value.agenda, 34, Color.WHITE))
+                root.addView(line("${value.caller} · ${value.organization}", 22, Color.rgb(159, 179, 192)))
                 root.addView(command("Say \"Accept call\"")); root.addView(command("Say \"Decline\""))
             }
             is HeadsetScreen.Waiting -> {
-                root.addView(line(value.target, 34, Color.WHITE)); root.addView(line(value.state, 22, Color.rgb(159, 179, 192))); root.addView(command("Say \"Cancel call\""))
+                root.addView(line(value.agenda, 34, Color.WHITE))
+                root.addView(line("${value.target} · ${value.state}", 22, Color.rgb(159, 179, 192)))
+                root.addView(command("Say \"Cancel call\""))
             }
             is HeadsetScreen.Targets -> {
                 root.addView(line("CALL AN ORGANIZATION TARGET", 34, Color.WHITE))
                 value.targets.forEach { (name, _) -> root.addView(command("Say \"Call $name\"")) }
             }
+            is HeadsetScreen.Agendas -> {
+                root.addView(line("WHAT NEEDS ATTENTION?", 22, Color.rgb(216, 183, 116)))
+                root.addView(line(value.target, 30, Color.WHITE))
+                value.choices.forEach { choice ->
+                    root.addView(command("Say \"Agenda ${choice.command}\""))
+                    root.addView(line(choice.agenda, 18, Color.rgb(159, 179, 192)))
+                }
+                root.addView(command("Say \"Back\""))
+            }
             is HeadsetScreen.Active -> {
-                root.addView(line(value.participants, 34, Color.WHITE)); root.addView(line(value.confirmation, 22, Color.rgb(159, 179, 192)))
+                root.addView(line(value.agenda, 30, Color.WHITE))
+                root.addView(line(value.participants, 22, Color.rgb(159, 179, 192)))
+                root.addView(line(value.confirmation, 22, Color.rgb(159, 179, 192)))
                 if (pendingGrantId != null) root.addView(command("Say \"Grant control\""))
                 if (activeGrantId != null) root.addView(command("Say \"Stop control\""))
                 root.addView(command("Say \"Mute\"")); root.addView(command("Say \"End call\""))
@@ -300,6 +324,9 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
             is HeadsetScreen.Targets -> screen.let { value ->
                 (value as HeadsetScreen.Targets).targets.map { "Call ${it.first}" }
             }
+            is HeadsetScreen.Agendas -> screen.let { value ->
+                (value as HeadsetScreen.Agendas).choices.map { "Agenda ${it.command}" } + "Back"
+            }
             is HeadsetScreen.Message -> listOf("Call target")
             else -> emptyList()
         }
@@ -326,6 +353,15 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
             "Avery" to "00000000-0000-4000-8000-000000000001",
             "Jordan" to "00000000-0000-4000-8000-000000000002",
             "Safety desk" to "00000000-0000-4000-8000-000000000003",
+        )
+        // Compile-time defaults keep the headset flow deterministic and voice
+        // friendly. A later configuration surface can replace these without
+        // changing the required agenda contract.
+        private val QUICK_AGENDAS = listOf(
+            QuickAgenda("equipment inspection", "Inspect equipment condition and identify the next safe action"),
+            QuickAgenda("troubleshoot fault", "Troubleshoot an active equipment fault and confirm corrective steps"),
+            QuickAgenda("safety review", "Review the work area for hazards before continuing"),
+            QuickAgenda("parts check", "Confirm replacement part identity, fit, and installation direction"),
         )
     }
 }

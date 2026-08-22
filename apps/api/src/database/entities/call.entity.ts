@@ -37,6 +37,11 @@ export class Call extends BaseEntity {
   @Column({ type: 'jsonb', default: {} })
   context!: Record<string, unknown>;
 
+  // Nullable only for calls created before agendas were introduced. Every
+  // current creation boundary requires a non-blank normalized agenda.
+  @Column({ type: 'varchar', length: 500, nullable: true })
+  agenda!: string | null;
+
   @Column({ type: 'enum', enum: CallMode })
   mode!: CallMode;
 

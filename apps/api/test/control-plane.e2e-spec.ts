@@ -51,6 +51,7 @@ describe('Consultation platform vertical slice (e2e)', () => {
   let northstar: Session;
   let summit: Session;
   let operator: Session;
+  let viewer: Session;
   let platformOwner: Session;
   let phase2CallId: string;
   let jobs: JobsService;
@@ -218,7 +219,7 @@ describe('Consultation platform vertical slice (e2e)', () => {
       'Viewer',
       'ViewerPassword123!',
     );
-    const viewer = await login(
+    viewer = await login(
       'northstar-test',
       'viewer@northstar.test',
       'ViewerPassword123!',
@@ -231,6 +232,7 @@ describe('Consultation platform vertical slice (e2e)', () => {
     await authenticated(viewer)
       .post('/api/v1/calls')
       .send({
+        agenda: 'Permission boundary check',
         mode: 'video',
         recordingMode: 'off',
         consentAcknowledged: false,
@@ -264,6 +266,7 @@ describe('Consultation platform vertical slice (e2e)', () => {
     const created = await authenticated(operator)
       .post('/api/v1/calls')
       .send({
+        agenda: 'Inspect the north pump seal',
         mode: 'video',
         recordingMode: 'screenshots',
         consentAcknowledged: true,
@@ -375,6 +378,239 @@ describe('Consultation platform vertical slice (e2e)', () => {
       .expect(201);
   });
 
+  it('queues independent agendas and switches without ending either call', async () => {
+    await inviteAndActivate(
+      northstar,
+      'Queue',
+      'Caller',
+      'queue-caller@northstar.test',
+      'Operator',
+      'QueueCallerPassword123!',
+    );
+    const queueLogin = await app.get(AuthService).login(
+      {
+        organizationSlug: 'northstar-test',
+        email: 'queue-caller@northstar.test',
+        password: 'QueueCallerPassword123!',
+      },
+      { ip: 'queue-test', userAgent: 'e2e' },
+    );
+    const queueCaller: Session = {
+      id: queueLogin.user.id,
+      accessToken: queueLogin.accessToken,
+      refreshCookie: '',
+    };
+
+    for (const agenda of [undefined, '   ', 42, 'a'.repeat(501)]) {
+      await authenticated(operator)
+        .post('/api/v1/calls')
+        .send({
+          agenda,
+          mode: 'audio',
+          recordingMode: 'off',
+          consentAcknowledged: false,
+          invitedUserIds: [northstar.id],
+        })
+        .expect(400);
+    }
+
+    const first = await authenticated(operator)
+      .post('/api/v1/calls')
+      .send({
+        agenda: '  Diagnose hydraulic pressure loss  ',
+        mode: 'video',
+        recordingMode: 'off',
+        consentAcknowledged: false,
+        invitedUserIds: [northstar.id],
+      })
+      .expect(201);
+    expect(first.body.call.agenda).toBe('Diagnose hydraulic pressure loss');
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    const second = await authenticated(queueCaller)
+      .post('/api/v1/calls')
+      .send({
+        agenda: 'Confirm replacement bearing dimensions',
+        mode: 'audio',
+        recordingMode: 'off',
+        consentAcknowledged: false,
+        invitedUserIds: [northstar.id],
+      })
+      .expect(201);
+
+    const queued = await authenticated(northstar)
+      .get('/api/v1/calls/queue')
+      .expect(200);
+    expect(queued.body.serverTime).toEqual(expect.any(String));
+    expect(queued.body.entries).toEqual([
+      expect.objectContaining({
+        callId: first.body.call.id,
+        agenda: 'Diagnose hydraulic pressure loss',
+        legacyAgenda: false,
+        action: 'join',
+        isCurrent: false,
+        caller: expect.objectContaining({
+          type: 'user',
+          displayName: 'Field Operator',
+        }),
+      }),
+      expect.objectContaining({
+        callId: second.body.call.id,
+        agenda: 'Confirm replacement bearing dimensions',
+        action: 'join',
+        caller: expect.objectContaining({
+          type: 'user',
+          displayName: 'Queue Caller',
+        }),
+      }),
+    ]);
+    await authenticated(summit)
+      .get('/api/v1/calls/queue')
+      .expect(200)
+      .expect(({ body }) => expect(body.entries).toEqual([]));
+    await authenticated(queueCaller)
+      .get('/api/v1/calls/queue')
+      .expect(200)
+      .expect(({ body }) => expect(body.entries).toEqual([]));
+    await authenticated(viewer).get('/api/v1/calls/queue').expect(403);
+
+    const expiring = await authenticated(operator)
+      .post('/api/v1/calls')
+      .send({
+        agenda: 'Time-sensitive alignment check',
+        mode: 'video',
+        recordingMode: 'off',
+        consentAcknowledged: false,
+        invitedUserIds: [northstar.id],
+      })
+      .expect(201);
+    await app
+      .get(DataSource)
+      .getRepository(CallInvitation)
+      .update(
+        { callId: expiring.body.call.id, invitedUserId: northstar.id },
+        { expiresAt: new Date(Date.now() - 1_000) },
+      );
+    await authenticated(northstar)
+      .get('/api/v1/calls/queue')
+      .expect(200)
+      .expect(({ body }) => {
+        expect(body.entries).toHaveLength(2);
+        expect(
+          body.entries.some(
+            (entry: { callId: string }) =>
+              entry.callId === expiring.body.call.id,
+          ),
+        ).toBe(false);
+      });
+
+    await authenticated(northstar)
+      .post(`/api/v1/calls/${first.body.call.id}/join`)
+      .expect(201);
+    await authenticated(northstar)
+      .get('/api/v1/calls/queue')
+      .expect(200)
+      .expect(({ body }) => {
+        expect(
+          body.entries.find(
+            (entry: { callId: string }) => entry.callId === first.body.call.id,
+          ),
+        ).toMatchObject({ isCurrent: true, action: 'none' });
+        expect(
+          body.entries.find(
+            (entry: { callId: string }) => entry.callId === second.body.call.id,
+          ),
+        ).toMatchObject({ isCurrent: false, action: 'switch' });
+      });
+
+    // The target is authorized before the current session is left, matching
+    // the portal's failure-safe switching order.
+    await authenticated(northstar)
+      .post(`/api/v1/calls/${second.body.call.id}/join`)
+      .expect(201);
+    const concurrentLeaves = await Promise.all([
+      authenticated(northstar)
+        .post(`/api/v1/calls/${first.body.call.id}/leave`)
+        .send({ switchToCallId: second.body.call.id }),
+      authenticated(northstar)
+        .post(`/api/v1/calls/${first.body.call.id}/leave`)
+        .send({ switchToCallId: second.body.call.id }),
+    ]);
+    expect(concurrentLeaves.map((response) => response.status)).toEqual([
+      201, 201,
+    ]);
+    await authenticated(operator)
+      .get(`/api/v1/calls/${first.body.call.id}`)
+      .expect(200)
+      .expect(({ body }) => expect(body.status).toBe('active'));
+
+    await authenticated(northstar)
+      .get('/api/v1/calls/queue')
+      .expect(200)
+      .expect(({ body }) => {
+        expect(
+          body.entries.find(
+            (entry: { callId: string }) => entry.callId === first.body.call.id,
+          ),
+        ).toMatchObject({ isCurrent: false, action: 'switch' });
+        expect(
+          body.entries.find(
+            (entry: { callId: string }) => entry.callId === second.body.call.id,
+          ),
+        ).toMatchObject({ isCurrent: true, action: 'none' });
+      });
+
+    await authenticated(northstar)
+      .post(`/api/v1/calls/${first.body.call.id}/join`)
+      .expect(201);
+    await authenticated(northstar)
+      .post(`/api/v1/calls/${second.body.call.id}/leave`)
+      .send({ switchToCallId: first.body.call.id })
+      .expect(201);
+    await authenticated(northstar)
+      .get('/api/v1/calls/queue')
+      .expect(200)
+      .expect(({ body }) => {
+        expect(
+          body.entries.find(
+            (entry: { callId: string }) => entry.callId === first.body.call.id,
+          ),
+        ).toMatchObject({ isCurrent: true, action: 'none' });
+        expect(
+          body.entries.find(
+            (entry: { callId: string }) => entry.callId === second.body.call.id,
+          ),
+        ).toMatchObject({ isCurrent: false, action: 'switch' });
+      });
+
+    await authenticated(operator)
+      .get('/api/v1/calls?page=1&pageSize=20&search=hydraulic')
+      .expect(200)
+      .expect(({ body }) =>
+        expect(body.data).toEqual([
+          expect.objectContaining({ id: first.body.call.id }),
+        ]),
+      );
+
+    await authenticated(operator)
+      .post(`/api/v1/calls/${first.body.call.id}/end`)
+      .expect(201);
+    await authenticated(queueCaller)
+      .post(`/api/v1/calls/${second.body.call.id}/end`)
+      .expect(201);
+    await authenticated(northstar)
+      .get('/api/v1/calls/queue')
+      .expect(200)
+      .expect(({ body }) => expect(body.entries).toEqual([]));
+    await app
+      .get(DataSource)
+      .getRepository(Call)
+      .update({ id: first.body.call.id }, { agenda: null });
+    await authenticated(operator)
+      .get(`/api/v1/calls/${first.body.call.id}`)
+      .expect(200)
+      .expect(({ body }) => expect(body.agenda).toBeNull());
+  });
+
   it('pairs a headset, calls it, and completes wearer-granted control custody', async () => {
     const contact = await authenticated(operator)
       .post('/api/v1/contacts')
@@ -421,15 +657,37 @@ describe('Consultation platform vertical slice (e2e)', () => {
       .set('Authorization', `Bearer ${paired.body.accessToken}`)
       .expect(401);
 
+    await app
+      .get(DataSource)
+      .getRepository(Device)
+      .update(device.body.id, { status: DeviceStatus.Online });
+    const ringPublisher = jest.spyOn(
+      app.get(DeviceGatewayService),
+      'publishDeviceEvent',
+    );
+
     const created = await authenticated(operator)
       .post('/api/v1/calls')
       .send({
+        agenda: 'Guide headset camera inspection',
         mode: 'video',
         recordingMode: 'screenshots',
         consentAcknowledged: true,
         invitedDeviceIds: [device.body.id],
       })
       .expect(201);
+    expect(ringPublisher).toHaveBeenCalledWith(
+      device.body.id,
+      device.body.organizationId,
+      'call.ring',
+      expect.objectContaining({
+        agenda: 'Guide headset camera inspection',
+        callerName: 'Field Operator',
+        mode: 'video',
+        recordingMode: 'screenshots',
+      }),
+    );
+    ringPublisher.mockRestore();
     const callId = created.body.call.id as string;
     await deviceAuthenticated(paired.body.accessToken)
       .post(`/api/v1/device/calls/${callId}/invitations/respond`)
@@ -543,6 +801,38 @@ describe('Consultation platform vertical slice (e2e)', () => {
         id: device.body.id,
       }),
     ).toMatchObject({ status: DeviceStatus.Offline });
+
+    const outbound = await deviceAuthenticated(paired.body.accessToken)
+      .post('/api/v1/device/calls')
+      .send({
+        agenda: 'Inspect conveyor drive alignment',
+        mode: 'video',
+        invitedUserIds: [northstar.id],
+      })
+      .expect(201);
+    expect(outbound.body.call.agenda).toBe('Inspect conveyor drive alignment');
+    await authenticated(northstar)
+      .get('/api/v1/calls/queue')
+      .expect(200)
+      .expect(({ body }) =>
+        expect(body.entries).toEqual(
+          expect.arrayContaining([
+            expect.objectContaining({
+              callId: outbound.body.call.id,
+              agenda: 'Inspect conveyor drive alignment',
+              caller: expect.objectContaining({
+                type: 'device',
+                displayName: 'Headset Wearer',
+                endpointLabel: 'Navigator 500 · Test',
+              }),
+            }),
+          ]),
+        ),
+      );
+    await authenticated(northstar)
+      .post(`/api/v1/calls/${outbound.body.call.id}/invitations/me/respond`)
+      .send({ response: 'decline' })
+      .expect(201);
     await authenticated(operator)
       .post(`/api/v1/devices/${device.body.id}/unpair`)
       .send({})
@@ -587,6 +877,7 @@ describe('Consultation platform vertical slice (e2e)', () => {
     await authenticated(operator)
       .post('/api/v1/calls/preview')
       .send({
+        agenda: 'Resolve a person-first route',
         mode: 'video',
         recordingMode: 'off',
         consentAcknowledged: false,
@@ -630,6 +921,7 @@ describe('Consultation platform vertical slice (e2e)', () => {
     const preview = await authenticated(operator)
       .post('/api/v1/calls/preview')
       .send({
+        agenda: 'Resolve a person-first route',
         mode: 'video',
         recordingMode: 'off',
         consentAcknowledged: false,
@@ -651,6 +943,7 @@ describe('Consultation platform vertical slice (e2e)', () => {
     const created = await authenticated(operator)
       .post('/api/v1/calls')
       .send({
+        agenda: 'Resolve a person-first route',
         mode: 'video',
         recordingMode: 'off',
         consentAcknowledged: false,
@@ -846,6 +1139,7 @@ describe('Consultation platform vertical slice (e2e)', () => {
     const preview = await authenticated(operator)
       .post('/api/v1/calls/preview')
       .send({
+        agenda: 'Confirm linked identity routing',
         mode: 'audio',
         recordingMode: 'off',
         consentAcknowledged: false,
@@ -875,6 +1169,7 @@ describe('Consultation platform vertical slice (e2e)', () => {
     await authenticated(northstar)
       .post('/api/v1/calls/preview')
       .send({
+        agenda: 'Reject self consultation',
         mode: 'audio',
         recordingMode: 'off',
         consentAcknowledged: false,
@@ -983,6 +1278,7 @@ describe('Consultation platform vertical slice (e2e)', () => {
       await authenticated(summit)
         .post('/api/v1/calls/preview')
         .send({
+          agenda: 'Reject cross-tenant target',
           mode: 'audio',
           recordingMode: 'off',
           consentAcknowledged: false,
@@ -994,6 +1290,7 @@ describe('Consultation platform vertical slice (e2e)', () => {
     const preview = await authenticated(operator)
       .post('/api/v1/calls/preview')
       .send({
+        agenda: 'Review mixed readiness crew',
         mode: 'audio',
         recordingMode: 'off',
         consentAcknowledged: false,
@@ -1013,6 +1310,7 @@ describe('Consultation platform vertical slice (e2e)', () => {
     const created = await authenticated(operator)
       .post('/api/v1/calls')
       .send({
+        agenda: 'Review mixed readiness crew',
         mode: 'audio',
         recordingMode: 'off',
         consentAcknowledged: false,
@@ -1117,6 +1415,7 @@ describe('Consultation platform vertical slice (e2e)', () => {
     const declinePolicyCall = await authenticated(operator)
       .post('/api/v1/calls')
       .send({
+        agenda: 'Confirm alternate delivery route',
         mode: 'audio',
         recordingMode: 'off',
         consentAcknowledged: false,
@@ -1157,6 +1456,7 @@ describe('Consultation platform vertical slice (e2e)', () => {
     const expiringCall = await authenticated(operator)
       .post('/api/v1/calls')
       .send({
+        agenda: 'Invitation expiry check',
         mode: 'audio',
         recordingMode: 'off',
         consentAcknowledged: false,
@@ -1348,6 +1648,7 @@ describe('Consultation platform vertical slice (e2e)', () => {
     const created = await authenticated(operator)
       .post('/api/v1/calls')
       .send({
+        agenda: 'Record compressor inspection',
         mode: 'video',
         recordingMode: 'full',
         consentAcknowledged: true,
@@ -1492,6 +1793,7 @@ describe('Consultation platform vertical slice (e2e)', () => {
     await authenticated(operator)
       .post('/api/v1/calls')
       .send({
+        agenda: 'Reject cross-tenant invitation',
         mode: 'audio',
         recordingMode: 'off',
         consentAcknowledged: false,
@@ -1508,6 +1810,7 @@ describe('Consultation platform vertical slice (e2e)', () => {
     const created = await authenticated(operator)
       .post('/api/v1/calls')
       .send({
+        agenda: 'Verify webhook content type',
         mode: 'audio',
         recordingMode: 'off',
         consentAcknowledged: true,
@@ -2135,6 +2438,7 @@ describe('Consultation platform vertical slice (e2e)', () => {
       organizationId,
       initiatedByUserId: tenant.id,
       initiatedByDeviceId: null,
+      agenda: 'Lifecycle purge verification',
       context: {},
       mode: CallMode.Video,
       recordingMode: RecordingMode.Screenshots,
@@ -2174,6 +2478,7 @@ describe('Consultation platform vertical slice (e2e)', () => {
     await authenticated(tenant)
       .post('/api/v1/calls')
       .send({
+        agenda: 'Suspended tenant must not call',
         mode: 'video',
         recordingMode: 'off',
         consentAcknowledged: false,

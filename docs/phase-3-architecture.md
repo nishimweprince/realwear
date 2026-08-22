@@ -60,7 +60,7 @@ On a verified `participant_joined` webhook the API writes a `CallParticipant` wi
 
 ## Device-initiated calls
 
-An outbound call from the headset posts to a device-authenticated endpoint and runs the same service path as a portal call: organization scope, active-target validation, room creation before `ringing`, and compensation to `failed` when provider setup fails. The device's capability set — stored on the credential, not inferred — determines whether it may initiate at all, and a device can never enable capture on a call it starts. Recording mode falls back to the organization default and is subject to the same consent rule as `call.record`.
+An outbound call from the headset posts a required immutable agenda to a device-authenticated endpoint and runs the same service path as a portal call: organization scope, active-target validation, room creation before `ringing`, and compensation to `failed` when provider setup fails. The native voice flow selects a target and then one of the managed compile-time quick agendas; waiting and ringing screens lead with the full agenda. Device ring events carry both agenda and caller display name. The device's capability set — stored on the credential, not inferred — determines whether it may initiate at all, and a device can never enable capture on a call it starts. Recording mode falls back to the organization default and is subject to the same consent rule as `call.record`.
 
 ## Remote camera control
 
@@ -98,6 +98,7 @@ No new containers. Caddy gains a `handle /device-gateway/*` route reverse-proxie
 - Issue a provisioning code, pair a headset, and confirm the code cannot be redeemed twice.
 - Confirm presence flips to `online`, survives a brief network drop, and returns to `offline` after the heartbeat window rather than instantly.
 - Call the device from the portal, answer by voice, and confirm PostgreSQL records a `device` participant with a distinct media SID and moves the call `ringing → active` on the webhook.
+- Start a headset call by saying a target and quick agenda; confirm the recipient's FIFO queue and both ringing/waiting surfaces lead with that exact agenda.
 - Request control, grant it from the headset, zoom, toggle torch, and trigger a capture; confirm the asset verifies through the Phase 2 path and the audit trail names both the wearer's device and the requesting observer.
 - Revoke control by voice, then confirm a stale grant id is rejected by the headset.
 - Let a grant lapse untouched and confirm both surfaces report it as a lapse, not a failure.

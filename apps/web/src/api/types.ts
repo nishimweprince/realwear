@@ -157,6 +157,8 @@ export interface Device extends EntityBase {
 export interface Call extends EntityBase {
   initiatedByUserId: string | null;
   initiatedByDeviceId: string | null;
+  /** Required on new consultations; null is retained for legacy records only. */
+  agenda: string | null;
   context: Record<string, unknown>;
   mode: "audio" | "video";
   recordingMode: "off" | "screenshots" | "full";
@@ -204,6 +206,7 @@ export interface ConsultationTargetSelection {
 }
 
 export interface ConsultationPreview {
+  agenda: string;
   selectedKeys: string[];
   invitees: Array<{
     identityKey: string;
@@ -327,9 +330,38 @@ export interface CallRingPayload {
   callId: string;
   callerUserId: string | null;
   callerDeviceId: string | null;
+  callerName: string;
+  agenda: string;
   mode: "audio" | "video";
   recordingMode: "off" | "screenshots" | "full";
   expiresInSeconds: number;
+}
+
+export interface ConsultationQueueEntry {
+  invitationId: string;
+  callId: string;
+  agenda: string;
+  legacyAgenda: boolean;
+  mode: Call["mode"];
+  recordingMode: Call["recordingMode"];
+  invitationStatus: "invited" | "accepted";
+  callStatus: "ringing" | "active";
+  createdAt: string;
+  expiresAt: string;
+  isCurrent: boolean;
+  action: "none" | "join" | "switch" | "rejoin";
+  actionReason: string | null;
+  caller: {
+    type: "user" | "device";
+    id: string;
+    displayName: string;
+    endpointLabel: string;
+  };
+}
+
+export interface ConsultationQueueResponse {
+  serverTime: string;
+  entries: ConsultationQueueEntry[];
 }
 
 export interface CallEndedPayload {

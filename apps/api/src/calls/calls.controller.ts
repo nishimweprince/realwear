@@ -18,6 +18,7 @@ import { CallsService } from './calls.service';
 import {
   CompleteScreenshotDto,
   CreateCallDto,
+  LeaveCallDto,
   RespondInvitationDto,
 } from './dto/call.dto';
 import { ConsultationTargetQueryDto } from './dto/consultation-target.dto';
@@ -78,6 +79,12 @@ export class CallsController {
     return this.calls.listInvitations(this.tenant.organizationId, user.id);
   }
 
+  @Get('queue')
+  @RequirePermissions('call.join')
+  queue(@CurrentUser() user: AuthenticatedUser) {
+    return this.calls.listQueue(this.tenant.organizationId, user.id);
+  }
+
   @Post(':id/join')
   @RequirePermissions('call.join')
   join(
@@ -85,6 +92,23 @@ export class CallsController {
     @CurrentUser() user: AuthenticatedUser,
   ) {
     return this.calls.join(this.tenant.organizationId, id, user);
+  }
+
+  @Post(':id/leave')
+  @RequirePermissions('call.join')
+  leave(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() input: LeaveCallDto,
+    @CurrentUser() user: AuthenticatedUser,
+    @Req() request: Request,
+  ) {
+    return this.calls.leaveAsUser(
+      this.tenant.organizationId,
+      id,
+      user.id,
+      input.switchToCallId,
+      { id: user.id, ip: request.ip, userAgent: request.get('user-agent') },
+    );
   }
 
   @Post(':id/invitations/me/respond')

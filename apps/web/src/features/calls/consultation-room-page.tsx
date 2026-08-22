@@ -12,13 +12,14 @@ import {
   Users,
 } from "lucide-react";
 import { useState } from "react";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { api, apiErrorMessage } from "../../api/client";
 import type {
   Call,
   CallAsset,
   CallConnectionResponse,
   CallParticipant,
+  ConsultationQueueEntry,
   ScreenshotRequest,
 } from "../../api/types";
 import { ErrorState, LoadingState } from "../../components/state/state-panel";
@@ -30,17 +31,42 @@ import { DevicePreflight, type DeviceSelection } from "./device-preflight";
 import { FakeCallStage } from "./fake-call-stage";
 import { LiveKitCallStage } from "./livekit-call-stage";
 import { ControlCustodyPanel } from "./control-custody-panel";
+import {
+  ConsultationQueue,
+  ConsultationQueueDrawer,
+} from "./consultation-queue";
+import { switchConsultation } from "./consultation-switch";
+
+type ConsultationRouteState = {
+  consultationSwitch?: {
+    callId: string;
+    connection: CallConnectionResponse["connection"];
+    devices: DeviceSelection;
+  };
+};
 
 export function ConsultationRoomPage() {
   const { id } = useParams();
+  return <ConsultationRoom key={id} id={id} />;
+}
+
+function ConsultationRoom({ id }: { id: string | undefined }) {
+  const location = useLocation();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
+  const switchedSession = (location.state as ConsultationRouteState | null)
+    ?.consultationSwitch;
+  const initialSwitchedSession =
+    switchedSession?.callId === id ? switchedSession : null;
   const [connection, setConnection] = useState<
     CallConnectionResponse["connection"] | null
-  >(null);
-  const [devices, setDevices] = useState<DeviceSelection | null>(null);
+  >(initialSwitchedSession?.connection ?? null);
+  const [devices, setDevices] = useState<DeviceSelection | null>(
+    initialSwitchedSession?.devices ?? null,
+  );
   const [captureMessage, setCaptureMessage] = useState<string | null>(null);
   const [remoteEndDetected, setRemoteEndDetected] = useState(false);
+  const [switchError, setSwitchError] = useState<string | null>(null);
   const call = useQuery({
     queryKey: ["call", id],
     queryFn: async () => (await api.get<Call>(`/calls/${id}`)).data,
@@ -92,6 +118,40 @@ export function ConsultationRoomPage() {
       });
       void queryClient.invalidateQueries({ queryKey: ["call-assets", id] });
     },
+  });
+  const switchCall = useMutation({
+    mutationFn: async (entry: ConsultationQueueEntry) => {
+      if (!id || !devices) throw new Error("The current room is not connected");
+      const currentDevices = devices;
+      setSwitchError(null);
+      const target = await switchConsultation(id, entry.callId);
+      return { entry, target, currentDevices };
+    },
+    onSuccess: ({ entry, target, currentDevices }) => {
+      void queryClient.invalidateQueries({ queryKey: ["consultation-queue"] });
+      void queryClient.invalidateQueries({ queryKey: ["calls"] });
+      void queryClient.invalidateQueries({ queryKey: ["call-invitations"] });
+      void queryClient.invalidateQueries({ queryKey: ["call", id] });
+      void queryClient.invalidateQueries({
+        queryKey: ["call", entry.callId],
+      });
+      void queryClient.invalidateQueries({
+        queryKey: ["call-participants", id],
+      });
+      void queryClient.invalidateQueries({
+        queryKey: ["call-participants", entry.callId],
+      });
+      navigate(`/calls/${entry.callId}/live`, {
+        state: {
+          consultationSwitch: {
+            callId: entry.callId,
+            connection: target.connection,
+            devices: currentDevices,
+          },
+        } satisfies ConsultationRouteState,
+      });
+    },
+    onError: (error) => setSwitchError(apiErrorMessage(error)),
   });
   const capture = useMutation({
     mutationFn: async () => {
@@ -201,6 +261,9 @@ export function ConsultationRoomPage() {
           <h1 className="mt-3 text-2xl font-medium text-[#173b57]">
             Consultation {call.data.status}
           </h1>
+          <p className="mt-2 text-[15px] font-medium text-[#28475e]">
+            {call.data.agenda?.trim() || "Agenda not recorded"}
+          </p>
           <p className="mt-2 text-[12px] text-[#667987]">
             Duration {formatDuration(call.data.startedAt, call.data.endedAt)} ·{" "}
             {describeEndReason(call.data.endReason)}
@@ -265,6 +328,12 @@ export function ConsultationRoomPage() {
             <FileLock2 size={13} /> Short-lived room access
           </span>
         </div>
+        <div className="mx-auto w-full max-w-xl border-l-2 border-[#3f7ca6] bg-white px-4 py-3">
+          <p className="equipment-label text-[#667987]">Consultation agenda</p>
+          <h1 className="mt-1 text-lg font-medium leading-7 text-[#173b57]">
+            {call.data.agenda?.trim() || "Agenda not recorded"}
+          </h1>
+        </div>
         <DevicePreflight
           mode={call.data.mode}
           simulated={import.meta.env.VITE_MEDIA_PROVIDER === "fake"}
@@ -310,9 +379,12 @@ export function ConsultationRoomPage() {
       <header className="flex flex-col justify-between gap-3 border-b border-[#d7e1e8] pb-4 sm:flex-row sm:items-end">
         <div>
           <p className="equipment-label text-[#667987]">Live consultation</p>
-          <h1 className="mt-2 text-2xl font-medium text-[#173b57]">
-            {call.data.mode === "video" ? "Video" : "Audio"} field session
+          <h1 className="mt-2 max-w-4xl text-2xl font-medium leading-8 text-[#173b57]">
+            {call.data.agenda?.trim() || "Agenda not recorded"}
           </h1>
+          <p className="mt-1 text-[11px] capitalize text-[#667987]">
+            {call.data.mode} field session
+          </p>
         </div>
         <div className="flex items-center gap-3 text-[11px] text-[#667987]">
           <Badge>{call.data.status}</Badge>
@@ -322,10 +394,22 @@ export function ConsultationRoomPage() {
         </div>
       </header>
 
+      <div className="xl:hidden">
+        <ConsultationQueueDrawer
+          currentCallId={id}
+          switching={switchCall.isPending}
+          switchError={switchError}
+          onSwitch={async (entry) => {
+            await switchCall.mutateAsync(entry);
+          }}
+        />
+      </div>
+
       <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_340px]">
         <main className="min-w-0">
           {connection.provider === "livekit" ? (
             <LiveKitCallStage
+              key={id}
               call={call.data}
               connection={connection}
               devices={devices}
@@ -341,6 +425,7 @@ export function ConsultationRoomPage() {
             </LiveKitCallStage>
           ) : (
             <FakeCallStage
+              key={id}
               call={call.data}
               participants={participants.data ?? []}
               ending={end.isPending}
@@ -360,6 +445,16 @@ export function ConsultationRoomPage() {
         </main>
 
         <aside className="panel self-start overflow-hidden xl:sticky xl:top-16">
+          <div className="hidden border-b border-[#d7e1e8] p-3 xl:block">
+            <ConsultationQueue
+              currentCallId={id}
+              switching={switchCall.isPending}
+              switchError={switchError}
+              onSwitch={async (entry) => {
+                await switchCall.mutateAsync(entry);
+              }}
+            />
+          </div>
           <div className="panel-label flex items-center justify-between">
             Evidence rail
             <span className="normal-case tracking-normal text-[#667987]">

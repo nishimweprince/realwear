@@ -47,9 +47,11 @@ export function DeviceRingBanner() {
         </span>
         <div className="min-w-0 flex-1">
           <p className="text-[13px] font-medium text-[#173b57]">
-            Incoming consultation call
+            {ring.agenda}
           </p>
           <p className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] capitalize text-[#667987]">
+            <span className="normal-case">{ring.callerName}</span>{" "}
+            <span>·</span>
             {ring.mode === "video" ? <Video size={12} /> : null}
             {ring.mode} call <span>·</span> <Clock3 size={12} />
             <span role="timer">{formatRemaining(remaining)}</span>

@@ -60,10 +60,12 @@ export function CallDetailPage() {
       <header className="flex flex-col justify-between gap-5 border-b border-[#d7e1e8] pb-5 sm:flex-row sm:items-end">
         <div>
           <p className="equipment-label text-[#667987]">Call record</p>
-          <h1 className="mt-2 text-[1.9rem] font-medium text-[#173b57]">
-            {call.data.mode === "video" ? "Video" : "Audio"} consultation
+          <h1 className="mt-2 max-w-4xl text-[1.9rem] font-medium leading-9 text-[#173b57]">
+            {call.data.agenda?.trim() || "Agenda not recorded"}
           </h1>
-          <p className="mt-2 text-xs text-[#667987]">{call.data.id}</p>
+          <p className="mt-2 text-xs capitalize text-[#667987]">
+            {call.data.mode} consultation · {call.data.id}
+          </p>
         </div>
         <div className="flex items-center gap-3">
           <Badge>{call.data.status}</Badge>

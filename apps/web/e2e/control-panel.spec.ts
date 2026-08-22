@@ -94,7 +94,10 @@ test("mobile navigation closes after selecting a destination", async ({
 test("two portal users complete a consultation through the fake provider boundary", async ({
   browser,
   page: admin,
+  request,
 }) => {
+  test.setTimeout(90_000);
+  const apiOrigin = "http://127.0.0.1:3001/api/v1";
   const operatorContext = await browser.newContext({
     baseURL: "http://127.0.0.1:5174",
     permissions: ["camera", "microphone"],
@@ -102,7 +105,15 @@ test("two portal users complete a consultation through the fake provider boundar
   const operator = await operatorContext.newPage();
 
   try {
+    const adminLoginResponse = admin.waitForResponse(
+      (response) =>
+        response.request().method() === "POST" &&
+        response.url().endsWith("/auth/login"),
+    );
     await signIn(admin);
+    const adminSession = (await (await adminLoginResponse).json()) as {
+      accessToken: string;
+    };
     await signIn(operator, "operator@northstar.example");
 
     await admin.getByRole("link", { name: "Consultations" }).click();
@@ -110,6 +121,9 @@ test("two portal users complete a consultation through the fake provider boundar
     const composer = admin.getByRole("dialog", {
       name: "Start a consultation",
     });
+    await composer
+      .getByRole("textbox", { name: "Consultation agenda" })
+      .fill("Inspect pump seal alignment");
     await composer.getByRole("button", { name: /screenshots/i }).click();
     await composer.getByRole("button", { name: /Jordan Lee/ }).click();
     await composer.getByRole("checkbox", { name: /I have confirmed/i }).check();
@@ -117,14 +131,16 @@ test("two portal users complete a consultation through the fake provider boundar
       .getByRole("button", { name: "Open consultation room" })
       .click();
     await expect(admin).toHaveURL(/\/calls\/.+\/live/);
+    const firstCallId = admin.url().match(/\/calls\/([^/]+)\/live/)![1];
 
     const invitationCenter = operator.getByRole("complementary", {
-      name: "Consultation invitations",
+      name: "Consultation queue",
     });
     await expect(invitationCenter).toBeVisible({ timeout: 12_000 });
-    await invitationCenter
-      .getByRole("button", { name: "Accept & prepare" })
-      .click();
+    await expect(
+      invitationCenter.getByText("Inspect pump seal alignment"),
+    ).toBeVisible();
+    await invitationCenter.getByRole("button", { name: "Join" }).click();
     await expect(operator).toHaveURL(/\/calls\/.+\/live/);
 
     await admin.getByRole("button", { name: "Check devices" }).click();
@@ -156,6 +172,89 @@ test("two portal users complete a consultation through the fake provider boundar
       path: "../../screenshots/phase-2-live-consultation.png",
       fullPage: true,
     });
+
+    const headers = { Authorization: `Bearer ${adminSession.accessToken}` };
+    const usersResponse = await request.get(`${apiOrigin}/users`, { headers });
+    const users = (await usersResponse.json()) as {
+      data: { id: string; email: string }[];
+    };
+    const operatorUser = users.data.find(
+      (user) => user.email === "operator@northstar.example",
+    )!;
+    const secondCallResponse = await request.post(`${apiOrigin}/calls`, {
+      headers,
+      data: {
+        agenda: "Confirm replacement bearing dimensions",
+        mode: "audio",
+        recordingMode: "off",
+        consentAcknowledged: false,
+        invitedUserIds: [operatorUser.id],
+      },
+    });
+    expect(secondCallResponse.ok()).toBeTruthy();
+    const secondCall = (await secondCallResponse.json()) as {
+      call: { id: string };
+    };
+    const liveQueue = operator.getByRole("complementary", {
+      name: "Consultation queue",
+    });
+    await expect(
+      liveQueue.getByText("Confirm replacement bearing dimensions"),
+    ).toBeVisible({ timeout: 12_000 });
+    await liveQueue.getByRole("button", { name: "Switch" }).click();
+    await expect(operator).toHaveURL(
+      new RegExp(`/calls/${secondCall.call.id}/live`),
+    );
+    await expect(
+      operator.getByRole("heading", {
+        name: "Confirm replacement bearing dimensions",
+      }),
+    ).toBeVisible();
+    await expect(
+      operator.getByText("Fake media provider connected"),
+    ).toBeVisible();
+    await operator.screenshot({
+      path: "../../screenshots/consultation-queue-switch-desktop.png",
+      fullPage: true,
+    });
+    await operator.setViewportSize({ width: 390, height: 844 });
+    await operator
+      .getByRole("button", { name: /Open consultation queue, \d+ waiting/ })
+      .click();
+    await expect(
+      operator.getByRole("dialog", { name: "Consultation queue" }),
+    ).toBeVisible();
+    await operator.screenshot({
+      path: "../../screenshots/consultation-queue-mobile-drawer.png",
+      fullPage: true,
+    });
+    await operator.getByRole("button", { name: "Close dialog" }).click();
+    await operator.setViewportSize({ width: 1280, height: 900 });
+
+    const endSecond = await request.post(
+      `${apiOrigin}/calls/${secondCall.call.id}/end`,
+      { headers, data: {} },
+    );
+    expect(endSecond.ok()).toBeTruthy();
+    await expect(
+      operator.getByRole("heading", { name: "Consultation ended" }),
+    ).toBeVisible({ timeout: 12_000 });
+    await operator.goto("/calls");
+    const returnQueue = operator.getByRole("complementary", {
+      name: "Consultation queue",
+    });
+    await expect(
+      returnQueue.getByText("Inspect pump seal alignment"),
+    ).toBeVisible({
+      timeout: 12_000,
+    });
+    await returnQueue.getByRole("button", { name: "Rejoin" }).click();
+    await expect(operator).toHaveURL(new RegExp(`/calls/${firstCallId}/live`));
+    await operator.getByRole("button", { name: "Check devices" }).click();
+    await operator.getByRole("button", { name: "Join consultation" }).click();
+    await expect(
+      operator.getByText("Fake media provider connected"),
+    ).toBeVisible();
 
     await admin.getByRole("button", { name: "End for everyone" }).click();
     await expect(
@@ -261,6 +360,9 @@ test("a browser-enrolled device exits immediately when the host ends for everyon
     const composer = admin.getByRole("dialog", {
       name: "Start a consultation",
     });
+    await composer
+      .getByRole("textbox", { name: "Consultation agenda" })
+      .fill("Verify browser device shutdown");
     await composer
       .getByPlaceholder(/Search people, groups, devices/i)
       .fill(label);
@@ -384,6 +486,9 @@ test("operator pairs, calls, and controls a headset with wearer custody", async 
   await page.getByRole("link", { name: "Consultations" }).click();
   await page.getByRole("button", { name: "Start consultation" }).click();
   const composer = page.getByRole("dialog", { name: "Start a consultation" });
+  await composer
+    .getByRole("textbox", { name: "Consultation agenda" })
+    .fill("Guide wearer camera inspection");
   await composer
     .getByPlaceholder(/Search people, groups, devices/i)
     .fill(unprovisioned.label);

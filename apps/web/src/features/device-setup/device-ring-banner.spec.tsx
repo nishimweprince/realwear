@@ -10,6 +10,8 @@ const { respondToRing, context } = vi.hoisted(() => ({
       callId: string;
       callerUserId: string | null;
       callerDeviceId: string | null;
+      callerName: string;
+      agenda: string;
       mode: "audio" | "video";
       recordingMode: "off" | "screenshots" | "full";
       expiresInSeconds: number;
@@ -36,6 +38,8 @@ beforeEach(() => {
     callId: "call-1",
     callerUserId: "user-1",
     callerDeviceId: null,
+    callerName: "Field Operator",
+    agenda: "Inspect hydraulic pressure",
     mode: "video",
     recordingMode: "off",
     expiresInSeconds: 5,
@@ -48,6 +52,8 @@ afterEach(() => vi.useRealTimers());
 describe("DeviceRingBanner", () => {
   it("shows a live countdown and wires accept and decline", async () => {
     const { rerender } = render(<DeviceRingBanner />);
+    expect(screen.getByText("Inspect hydraulic pressure")).toBeVisible();
+    expect(screen.getByText(/Field Operator/)).toBeVisible();
     expect(screen.getByRole("timer")).toHaveTextContent("0:05");
     fireEvent.click(screen.getByRole("button", { name: "Accept & prepare" }));
     await act(async () => Promise.resolve());

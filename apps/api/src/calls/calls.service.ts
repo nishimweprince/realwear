@@ -153,6 +153,7 @@ export class CallsService {
             organizationId,
             initiatedByUserId: user.id,
             initiatedByDeviceId: null,
+            agenda: input.agenda.trim(),
             context: {
               invitedGroupIds: input.invitedGroupIds ?? [],
               expandedTargets: targets,
@@ -197,6 +198,7 @@ export class CallsService {
         call,
         await this.onlineDeviceIds(targets.deviceIds),
         user.id,
+        `${user.firstName} ${user.lastName}`,
       );
       await this.audit.record({
         organizationId,
@@ -269,6 +271,7 @@ export class CallsService {
       throw new ForbiddenException('Missing permission: call.record');
     }
     return {
+      agenda: input.agenda.trim(),
       selectedKeys: targets.selectedKeys,
       invitees: targets.invitees,
       warnings: targets.warnings,
@@ -291,6 +294,11 @@ export class CallsService {
       .loadRelationCountAndMap('call.assetCount', 'call.assets')
       .where('call.organizationId = :organizationId', { organizationId })
       .andWhere('call.deletedAt IS NULL');
+    if (query.search?.trim()) {
+      builder.andWhere('call.agenda ILIKE :agendaSearch', {
+        agendaSearch: `%${query.search.trim()}%`,
+      });
+    }
     if (query.filter) {
       try {
         const filters = JSON.parse(query.filter) as Record<string, unknown>;
@@ -352,6 +360,7 @@ export class CallsService {
             organizationId: device.organizationId,
             initiatedByUserId: null,
             initiatedByDeviceId: device.id,
+            agenda: input.agenda.trim(),
             context: { expandedTargets: targets, initiatedBy: 'device' },
             mode: input.mode,
             recordingMode: RecordingMode.Off,
@@ -389,6 +398,7 @@ export class CallsService {
         call,
         await this.onlineDeviceIds(targets.deviceIds),
         null,
+        device.label,
       );
       await this.audit.record({
         organizationId: device.organizationId,
@@ -638,6 +648,139 @@ export class CallsService {
     });
   }
 
+  async listQueue(organizationId: string, userId: string) {
+    await this.expireInvitations(organizationId, userId);
+    const invitations = await this.invitations.find({
+      where: {
+        organizationId,
+        invitedUserId: userId,
+        status: In([
+          CallInvitationStatus.Invited,
+          CallInvitationStatus.Accepted,
+        ]),
+        call: {
+          status: In([CallStatus.Ringing, CallStatus.Active]),
+        },
+      },
+      relations: { call: true },
+      order: { createdAt: 'ASC', id: 'ASC' },
+    });
+    const callIds = invitations.map((invitation) => invitation.callId);
+    const participants = callIds.length
+      ? await this.participants.find({
+          where: { organizationId, userId, callId: In(callIds) },
+          order: { createdAt: 'ASC' },
+        })
+      : [];
+    const openParticipants = await this.participants.find({
+      where: { organizationId, userId, leftAt: IsNull() },
+      select: { callId: true },
+    });
+    const currentCallIds = new Set(
+      openParticipants.map((participant) => participant.callId),
+    );
+    const previouslyJoinedCallIds = new Set(
+      participants
+        .filter((participant) => participant.joinedAt)
+        .map((participant) => participant.callId),
+    );
+    const callerUserIds = [
+      ...new Set(
+        invitations
+          .map((invitation) => invitation.call.initiatedByUserId)
+          .filter((id): id is string => Boolean(id)),
+      ),
+    ];
+    const callerDeviceIds = [
+      ...new Set(
+        invitations
+          .map((invitation) => invitation.call.initiatedByDeviceId)
+          .filter((id): id is string => Boolean(id)),
+      ),
+    ];
+    const [users, devices] = await Promise.all([
+      callerUserIds.length
+        ? this.dataSource.getRepository(User).find({
+            where: { organizationId, id: In(callerUserIds) },
+            withDeleted: true,
+          })
+        : [],
+      callerDeviceIds.length
+        ? this.dataSource.getRepository(Device).find({
+            where: { organizationId, id: In(callerDeviceIds) },
+            relations: { contact: true },
+            withDeleted: true,
+          })
+        : [],
+    ]);
+    const usersById = new Map(users.map((user) => [user.id, user]));
+    const devicesById = new Map(devices.map((device) => [device.id, device]));
+    const hasCurrentCall = currentCallIds.size > 0;
+    const serverTime = new Date().toISOString();
+    return {
+      serverTime,
+      entries: invitations.map((invitation) => {
+        const call = invitation.call;
+        const isCurrent = currentCallIds.has(call.id);
+        const user = call.initiatedByUserId
+          ? usersById.get(call.initiatedByUserId)
+          : undefined;
+        const device = call.initiatedByDeviceId
+          ? devicesById.get(call.initiatedByDeviceId)
+          : undefined;
+        const hasAgenda = Boolean(call.agenda?.trim());
+        return {
+          invitationId: invitation.id,
+          callId: call.id,
+          agenda: hasAgenda ? call.agenda!.trim() : 'Agenda not recorded',
+          legacyAgenda: !hasAgenda,
+          mode: call.mode,
+          recordingMode: call.recordingMode,
+          invitationStatus: invitation.status,
+          callStatus: call.status,
+          createdAt: invitation.createdAt,
+          expiresAt: invitation.expiresAt,
+          isCurrent,
+          action: isCurrent
+            ? ('none' as const)
+            : hasCurrentCall
+              ? ('switch' as const)
+              : previouslyJoinedCallIds.has(call.id)
+                ? ('rejoin' as const)
+                : ('join' as const),
+          actionReason: isCurrent ? 'This is the current consultation' : null,
+          caller: user
+            ? {
+                type: 'user' as const,
+                id: user.id,
+                displayName: `${user.firstName} ${user.lastName}`,
+                endpointLabel: 'Portal',
+              }
+            : device
+              ? {
+                  type: 'device' as const,
+                  id: device.id,
+                  displayName: device.contact?.displayName ?? device.label,
+                  endpointLabel: device.label,
+                }
+              : {
+                  type: call.initiatedByDeviceId
+                    ? ('device' as const)
+                    : ('user' as const),
+                  id:
+                    call.initiatedByDeviceId ??
+                    call.initiatedByUserId ??
+                    call.id,
+                  displayName: 'Organization colleague',
+                  endpointLabel: call.initiatedByDeviceId
+                    ? 'Field device'
+                    : 'Portal',
+                },
+        };
+      }),
+    };
+  }
+
   async join(organizationId: string, callId: string, user: AuthenticatedUser) {
     await this.expireInvitations(organizationId, user.id);
     const hostedCall = await this.calls.findOne({
@@ -717,6 +860,106 @@ export class CallsService {
         invitation.call,
       connection,
     };
+  }
+
+  async leaveAsUser(
+    organizationId: string,
+    callId: string,
+    userId: string,
+    switchToCallId: string | undefined,
+    actor: ActorContext,
+  ) {
+    if (switchToCallId === callId) {
+      throw new BadRequestException('Switch target must be a different call');
+    }
+    if (switchToCallId) {
+      await this.assertUserMayJoinCall(organizationId, switchToCallId, userId);
+    }
+    const now = new Date();
+    const result = await this.dataSource.transaction(async (manager) => {
+      const call = await manager.getRepository(Call).findOne({
+        where: { id: callId, organizationId },
+        lock: { mode: 'pessimistic_write' },
+      });
+      if (!call) throw new NotFoundException('Call not found');
+      const isHost = call.initiatedByUserId === userId;
+      const invitation = isHost
+        ? null
+        : await manager.getRepository(CallInvitation).findOne({
+            where: { organizationId, callId, invitedUserId: userId },
+          });
+      if (!isHost && !invitation) {
+        throw new ForbiddenException('No invitation for this call');
+      }
+      if (this.stateMachine.isTerminal(call.status)) {
+        return {
+          call,
+          left: false,
+          closed: false,
+          egressId: null as string | null,
+        };
+      }
+      const update = await manager
+        .getRepository(CallParticipant)
+        .createQueryBuilder()
+        .update()
+        .set({ leftAt: now })
+        .where('callId = :callId', { callId })
+        .andWhere('organizationId = :organizationId', { organizationId })
+        .andWhere('userId = :userId', { userId })
+        .andWhere('leftAt IS NULL')
+        .execute();
+      const closed = await this.closeCallIfNoParticipantsRemain(
+        manager,
+        call,
+        now,
+      );
+      const job = closed
+        ? await manager.getRepository(RecordingJob).findOne({
+            where: { callId, organizationId },
+          })
+        : null;
+      return {
+        call,
+        left: Boolean(update.affected),
+        closed,
+        egressId: job?.egressId ?? null,
+      };
+    });
+    if (result.closed) {
+      await this.controls.closeForCall(organizationId, callId, 'call_ended');
+      if (result.egressId) {
+        await this.media.stopRecording(result.egressId).catch(() => undefined);
+      }
+      if (result.call.roomName) {
+        await this.media.endRoom(result.call.roomName).catch(() => undefined);
+      }
+    }
+    if (result.left) {
+      await this.audit.record({
+        organizationId,
+        actorUserId: userId,
+        action: 'call.left',
+        targetType: 'call',
+        targetId: callId,
+        ip: actor.ip,
+        userAgent: actor.userAgent,
+        context: { closed: result.closed },
+      });
+      if (switchToCallId) {
+        await this.audit.record({
+          organizationId,
+          actorUserId: userId,
+          action: 'call.switched',
+          targetType: 'call',
+          targetId: switchToCallId,
+          ip: actor.ip,
+          userAgent: actor.userAgent,
+          context: { fromCallId: callId, toCallId: switchToCallId },
+        });
+      }
+    }
+    return result.call;
   }
 
   async respond(
@@ -1849,8 +2092,19 @@ export class CallsService {
       })
       .andWhere('expiresAt <= :now', { now })
       .andWhere(
-        `"callId" IN (SELECT "id" FROM "calls" WHERE "status" = :ringingStatus)`,
-        { ringingStatus: CallStatus.Ringing },
+        `"callId" IN (SELECT "id" FROM "calls" WHERE "status" IN (:...expirableCallStatuses))`,
+        {
+          expirableCallStatuses: [CallStatus.Ringing, CallStatus.Active],
+        },
+      )
+      .andWhere(
+        '("inviteeId" IS NULL OR "inviteeId" IN (SELECT "id" FROM "call_invitees" WHERE "status" IN (:...expirableInviteeStatuses)))',
+        {
+          expirableInviteeStatuses: [
+            CallInviteeStatus.Invited,
+            CallInviteeStatus.Accepted,
+          ],
+        },
       );
     if (organizationId) {
       invitationBuilder.andWhere('organizationId = :organizationId', {
@@ -1994,6 +2248,37 @@ export class CallsService {
   private async assertCall(organizationId: string, id: string) {
     const call = await this.calls.findOne({ where: { id, organizationId } });
     if (!call) throw new NotFoundException('Call not found');
+    return call;
+  }
+
+  private async assertUserMayJoinCall(
+    organizationId: string,
+    callId: string,
+    userId: string,
+  ) {
+    await this.expireInvitations(organizationId, userId);
+    const call = await this.calls.findOne({
+      where: { id: callId, organizationId },
+    });
+    if (!call) throw new NotFoundException('Switch target not found');
+    if (![CallStatus.Ringing, CallStatus.Active].includes(call.status)) {
+      throw new ConflictException('Switch target is no longer available');
+    }
+    if (call.initiatedByUserId === userId) return call;
+    const invitation = await this.invitations.findOne({
+      where: {
+        organizationId,
+        callId,
+        invitedUserId: userId,
+        status: In([
+          CallInvitationStatus.Invited,
+          CallInvitationStatus.Accepted,
+        ]),
+      },
+    });
+    if (!invitation) {
+      throw new ForbiddenException('No invitation for the switch target');
+    }
     return call;
   }
 
@@ -2208,6 +2493,7 @@ export class CallsService {
     call: Call,
     deviceIds: string[],
     callerUserId: string | null,
+    callerName: string,
   ) {
     for (const deviceId of deviceIds) {
       await this.gateway.publishDeviceEvent(
@@ -2218,6 +2504,8 @@ export class CallsService {
           callId: call.id,
           callerUserId,
           callerDeviceId: call.initiatedByDeviceId,
+          callerName,
+          agenda: call.agenda?.trim() || 'Agenda not recorded',
           mode: call.mode,
           recordingMode: call.recordingMode,
           expiresInSeconds: this.config.get<number>(
