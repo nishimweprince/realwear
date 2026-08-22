@@ -600,7 +600,7 @@ export function ConsultationPreviewPanel({
 }: {
   preview: ReturnType<typeof useQuery<ConsultationPreview>>;
 }) {
-  if (preview.isPending) {
+  if (preview.isFetching) {
     return (
       <p className="mt-3 rounded-lg border border-[#d7e1e8] bg-[#f6f9fb] p-3 text-[11px] text-[#667987]">
         Validating participants and endpoints…
@@ -613,6 +613,13 @@ export function ConsultationPreviewPanel({
         <CircleAlert size={15} className="mt-0.5 shrink-0" />
         <span>{apiErrorMessage(preview.error)}</span>
       </div>
+    );
+  }
+  if (!preview.data) {
+    return (
+      <p className="mt-3 rounded-lg border border-[#d7e1e8] bg-[#f6f9fb] p-3 text-[11px] text-[#667987]">
+        Enter a valid agenda to validate participants and endpoints.
+      </p>
     );
   }
   return (
