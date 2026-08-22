@@ -26,7 +26,14 @@ import {
   UserRound,
 } from "lucide-react";
 import { ConnectionQuality, ConnectionState, Track } from "livekit-client";
-import { useEffect, useRef, useState } from "react";
+import {
+  Component,
+  useEffect,
+  useRef,
+  useState,
+  type ErrorInfo,
+  type ReactNode,
+} from "react";
 import type { Call, MediaConnection } from "../../api/types";
 import { Button } from "../../components/ui/button";
 import { cn, initials } from "../../lib/utils";
@@ -65,7 +72,25 @@ const QUALITY_DISPLAY: Record<
   },
 };
 
-export function LiveKitCallStage({
+interface LiveKitCallStageProps {
+  call: Call;
+  connection: MediaConnection;
+  devices: DeviceSelection;
+  onEnd: () => void;
+  ending: boolean;
+  endLabel?: string;
+  children?: ReactNode;
+}
+
+export function LiveKitCallStage(props: LiveKitCallStageProps) {
+  return (
+    <LiveKitStageErrorBoundary key={props.connection.token}>
+      <LiveKitRoomStage {...props} />
+    </LiveKitStageErrorBoundary>
+  );
+}
+
+function LiveKitRoomStage({
   call,
   connection,
   devices,
@@ -73,15 +98,7 @@ export function LiveKitCallStage({
   ending,
   endLabel = "End for everyone",
   children,
-}: {
-  call: Call;
-  connection: MediaConnection;
-  devices: DeviceSelection;
-  onEnd: () => void;
-  ending: boolean;
-  endLabel?: string;
-  children?: React.ReactNode;
-}) {
+}: LiveKitCallStageProps) {
   // Bumping this remounts LiveKitRoom for a clean retry after a connection
   // that never came up (see the "Try again" button below) — a media
   // connection can fail for reasons a fresh attempt sometimes resolves
@@ -143,7 +160,9 @@ export function LiveRoomContents({
   ]);
   const { localParticipant, isMicrophoneEnabled, isCameraEnabled } =
     useLocalParticipant();
-  const { quality } = useConnectionQualityIndicator();
+  const { quality } = useConnectionQualityIndicator({
+    participant: localParticipant,
+  });
   const connected = connectionState === ConnectionState.Connected;
   const reconnecting = connectionState === ConnectionState.Reconnecting;
   const participantNames = participants.map(
@@ -344,6 +363,54 @@ export function LiveRoomContents({
       </div>
     </>
   );
+}
+
+class LiveKitStageErrorBoundary extends Component<
+  { children: ReactNode },
+  { failed: boolean }
+> {
+  state = { failed: false };
+
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+
+  componentDidCatch(error: Error, info: ErrorInfo) {
+    console.error("LiveKit media stage failed", error, info.componentStack);
+  }
+
+  render() {
+    if (!this.state.failed) return this.props.children;
+    return (
+      <section
+        role="alert"
+        aria-labelledby="livekit-stage-error-title"
+        className="grid min-h-[360px] place-items-center rounded-xl border border-[#315c77] bg-[#112f43] p-6 text-center shadow-[0_20px_54px_rgba(23,59,87,.16)]"
+      >
+        <div className="max-w-md">
+          <TriangleAlert className="mx-auto text-[#d8b774]" size={32} />
+          <h2
+            id="livekit-stage-error-title"
+            className="mt-3 text-base font-medium text-white"
+          >
+            Media session could not open
+          </h2>
+          <p className="mt-2 text-[12px] leading-5 text-[#c2d1db]">
+            The consultation is still available, but audio and video failed to
+            initialize. Try opening the media session again.
+          </p>
+          <Button
+            className="mt-4"
+            size="sm"
+            variant="secondary"
+            onClick={() => this.setState({ failed: false })}
+          >
+            <RefreshCw size={14} /> Try media again
+          </Button>
+        </div>
+      </section>
+    );
+  }
 }
 
 function QualityIcon({ quality }: { quality: ConnectionQuality }) {

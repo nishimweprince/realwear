@@ -14,6 +14,8 @@ const state = vi.hoisted(() => ({
   },
   participants: [] as { identity: string; name?: string }[],
   quality: "good" as ConnectionQuality,
+  qualityParticipant: undefined as unknown,
+  renderError: false,
   mounts: 0,
 }));
 
@@ -28,9 +30,20 @@ vi.mock("@livekit/components-react", async () => {
     },
     RoomAudioRenderer: () => null,
     useConnectionState: () => state.connection,
-    useConnectionQualityIndicator: () => ({ quality: state.quality }),
+    useConnectionQualityIndicator: (options?: { participant?: unknown }) => {
+      state.qualityParticipant = options?.participant;
+      if (!options?.participant) {
+        throw new Error(
+          "No participant provided, make sure you are inside a participant context or pass the participant explicitly",
+        );
+      }
+      return { quality: state.quality };
+    },
     useParticipants: () => state.participants,
-    useTracks: () => [],
+    useTracks: () => {
+      if (state.renderError) throw new Error("LiveKit render failure");
+      return [];
+    },
     useLocalParticipant: () => ({
       localParticipant: state.localParticipant,
       isMicrophoneEnabled: true,
@@ -52,12 +65,28 @@ beforeEach(() => {
   state.connection = ConnectionState.Disconnected;
   state.participants = [];
   state.quality = ConnectionQuality.Good;
+  state.qualityParticipant = undefined;
+  state.renderError = false;
   state.mounts = 0;
 });
 
 afterEach(() => vi.useRealTimers());
 
 describe("LiveRoomContents connection recovery", () => {
+  it("provides the local participant to the connection quality hook", () => {
+    render(
+      <LiveRoomContents
+        call={call}
+        onEnd={vi.fn()}
+        ending={false}
+        endLabel="End"
+        onRetry={vi.fn()}
+      />,
+    );
+
+    expect(state.qualityParticipant).toBe(state.localParticipant);
+  });
+
   it("does not mistake LiveKit's initial disconnected state for a failure", () => {
     render(
       <LiveRoomContents
@@ -135,6 +164,36 @@ describe("LiveRoomContents connection recovery", () => {
     act(() => vi.advanceTimersByTime(1_500));
     fireEvent.click(screen.getByRole("button", { name: /try again/i }));
     expect(state.mounts).toBe(2);
+  });
+
+  it("contains LiveKit render failures inside a recoverable media panel", () => {
+    const consoleError = vi
+      .spyOn(console, "error")
+      .mockImplementation(() => {});
+    state.renderError = true;
+    render(
+      <LiveKitCallStage
+        call={call}
+        connection={
+          {
+            token: "token",
+            url: "wss://media.example.test",
+          } as never
+        }
+        devices={{}}
+        onEnd={vi.fn()}
+        ending={false}
+      />,
+    );
+
+    expect(
+      screen.getByRole("alert", { name: /media session could not open/i }),
+    ).toBeInTheDocument();
+
+    state.renderError = false;
+    fireEvent.click(screen.getByRole("button", { name: /try media again/i }));
+    expect(screen.getByText("Waiting for participant media")).toBeVisible();
+    consoleError.mockRestore();
   });
 
   it("shows a prominent banner while the room is reconnecting mid-call", () => {
