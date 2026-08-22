@@ -88,19 +88,15 @@ export class CloudinaryAssetProvider implements AssetProvider {
           overwrite: false,
         },
         (error, result) => {
-          if (error || !result) {
-            reject(
-              error instanceof Error
-                ? error
-                : new Error(
-                    typeof error === 'string'
-                      ? error
-                      : 'Cloudinary returned no upload result',
-                  ),
-            );
+          const response = result ?? error;
+          if (
+            !response ||
+            (result === undefined && this.isUploadError(response))
+          ) {
+            reject(this.uploadError(response, 'upload'));
             return;
           }
-          resolve(this.mapResult(result));
+          resolve(this.mapResult(response as UploadApiResponse));
         },
       );
       stream.on('error', reject);
@@ -124,15 +120,15 @@ export class CloudinaryAssetProvider implements AssetProvider {
           chunk_size: chunkSizeBytes,
         },
         (error, result) => {
-          if (error || !result) {
-            reject(
-              error instanceof Error
-                ? error
-                : new Error('Cloudinary returned no chunked upload result'),
-            );
+          const response = result ?? error;
+          if (
+            !response ||
+            (result === undefined && this.isUploadError(response))
+          ) {
+            reject(this.uploadError(response, 'chunked upload'));
             return;
           }
-          resolve(this.mapResult(result));
+          resolve(this.mapResult(response as UploadApiResponse));
         },
       );
       stream.on('error', reject);
@@ -193,6 +189,30 @@ export class CloudinaryAssetProvider implements AssetProvider {
       throw new Error('Cloudinary returned an invalid response');
     }
     return value as Record<string, unknown>;
+  }
+
+  private isUploadError(value: unknown): boolean {
+    if (!value || typeof value !== 'object') return true;
+    const record = value as Record<string, unknown>;
+    return 'error' in record || typeof record.message === 'string';
+  }
+
+  private uploadError(response: unknown, operation: string) {
+    const record =
+      response && typeof response === 'object'
+        ? (response as Record<string, unknown>)
+        : undefined;
+    const nested =
+      record?.error && typeof record.error === 'object'
+        ? (record.error as Record<string, unknown>)
+        : undefined;
+    const rawMessage = nested?.message ?? record?.message;
+    const message = typeof rawMessage === 'string' ? rawMessage : '';
+    return new Error(
+      message
+        ? `Cloudinary ${operation} failed: ${message}`
+        : `Cloudinary returned no ${operation} result`,
+    );
   }
 
   private ensureConfigured() {
