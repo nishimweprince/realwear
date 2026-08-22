@@ -297,7 +297,7 @@ function ConsultationRoom({ id }: { id: string | undefined }) {
             <FileLock2 size={13} /> Short-lived room access
           </span>
         </div>
-        <div className="mx-auto w-full max-w-xl border-l-2 border-[#3f7ca6] bg-white px-4 py-3">
+        <div className="mx-auto w-full max-w-xl rounded-md border border-[#d7e1e8] bg-white px-4 py-3">
           <p className="equipment-label text-[#667987]">Consultation agenda</p>
           <h1 className="mt-1 text-lg font-medium leading-7 text-[#173b57]">
             {call.data.agenda?.trim() || "Agenda not recorded"}
@@ -378,14 +378,7 @@ function ConsultationRoom({ id }: { id: string | undefined }) {
   );
 
   return (
-    <div
-      ref={workspaceRef}
-      className={cn(
-        "space-y-4 bg-[#f6f9fb]",
-        fullscreenActive && "min-h-screen overflow-y-auto p-4 sm:p-6",
-        fullscreenFallback && "fixed inset-0 z-50",
-      )}
-    >
+    <div className="space-y-4 bg-[#f6f9fb]">
       <header className="flex flex-col justify-between gap-3 border-b border-[#d7e1e8] pb-4 sm:flex-row sm:items-end">
         <div>
           <p className="equipment-label text-[#667987]">Live consultation</p>
@@ -416,7 +409,14 @@ function ConsultationRoom({ id }: { id: string | undefined }) {
       </div>
 
       <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_340px]">
-        <main className="min-w-0">
+        <main
+          ref={workspaceRef}
+          className={cn(
+            "min-w-0",
+            fullscreenActive && "min-h-screen overflow-y-auto p-4 sm:p-6",
+            fullscreenFallback && "fixed inset-0 z-50 overflow-y-auto bg-[#f6f9fb] p-4 sm:p-6",
+          )}
+        >
           {connection.provider === "livekit" ? (
             <ConnectedLiveKitCallStage
               key={id}

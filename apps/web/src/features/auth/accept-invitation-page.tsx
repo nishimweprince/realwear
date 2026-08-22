@@ -97,7 +97,7 @@ export function AcceptInvitationPage() {
         />
       ) : (
         <>
-          <div className="mb-5 border-l-2 border-[#4f8795] pl-3">
+          <div className="mb-5 rounded-md border border-[#d7e1e8] bg-[#f6f9fb] p-3">
             <p className="text-[13px] font-medium text-[#173b57]">
               {inspection.firstName} {inspection.lastName}
             </p>

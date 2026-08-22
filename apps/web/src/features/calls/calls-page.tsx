@@ -633,7 +633,7 @@ export function ConsultationPreviewPanel({
           {preview.data.deliveryCount} endpoints
         </p>
       </div>
-      <p className="mt-2 border-l-2 border-[#3f7ca6] pl-2 text-[12px] font-medium leading-5 text-[#173b57]">
+      <p className="mt-2 rounded-md border border-[#d7e1e8] bg-white px-3 py-2 text-[12px] font-medium leading-5 text-[#173b57]">
         {preview.data.agenda}
       </p>
       <div className="mt-2 space-y-2">

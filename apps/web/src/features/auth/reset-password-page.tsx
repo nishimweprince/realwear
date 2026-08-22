@@ -80,7 +80,7 @@ export function ResetPasswordPage() {
         <Invalid state={inspection.state} />
       ) : (
         <>
-          <div className="mb-5 border-l-2 border-[#4f8795] pl-3 text-[13px] text-[#667987]">
+          <div className="mb-5 rounded-md border border-[#d7e1e8] bg-[#f6f9fb] p-3 text-[13px] text-[#667987]">
             Resetting{" "}
             <strong className="font-medium text-[#173b57]">
               {inspection.email}
