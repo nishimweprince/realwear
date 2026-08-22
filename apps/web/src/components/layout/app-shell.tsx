@@ -109,8 +109,8 @@ function navLinkClassName(isActive: boolean, nested = false) {
     // narrower, misaligned button rather than a nested one).
     nested ? "pl-7 pr-3" : "px-3",
     isActive
-      ? "border-[#4e7895] bg-[#2b6083] text-white"
-      : "border-transparent text-[#c2d1db] hover:bg-[#285a7d] hover:text-white",
+      ? "border-[#4e7895] bg-[#2b6083] text-white w-full"
+      : "border-transparent text-[#c2d1db] hover:bg-[#285a7d] hover:text-white w-full",
   );
 }
 
