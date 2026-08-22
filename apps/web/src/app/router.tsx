@@ -147,6 +147,11 @@ const PlatformRolesPage = lazy(() =>
     default: module.PlatformRolesPage,
   })),
 );
+const PlatformRolePermissionsPage = lazy(() =>
+  import("../platform/pages/platform-role-permissions-page").then((module) => ({
+    default: module.PlatformRolePermissionsPage,
+  })),
+);
 const PlatformOperationsPage = lazy(() =>
   import("../platform/pages/platform-operations-page").then((module) => ({
     default: module.PlatformOperationsPage,
@@ -218,6 +223,14 @@ export const router = createBrowserRouter([
         element: (
           <PlatformPermissionRoute permission="platform.user.manage">
             <PlatformRolesPage />
+          </PlatformPermissionRoute>
+        ),
+      },
+      {
+        path: "roles/:id/permissions",
+        element: (
+          <PlatformPermissionRoute permission="platform.user.manage">
+            <PlatformRolePermissionsPage />
           </PlatformPermissionRoute>
         ),
       },
