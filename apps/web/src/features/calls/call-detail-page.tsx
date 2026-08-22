@@ -15,7 +15,11 @@ export function CallDetailPage() {
     queryKey: ["call", id],
     queryFn: async () => (await api.get<Call>("/calls/" + id)).data,
     refetchInterval: (query) =>
-      query.state.data?.status === "ringing" ? 4_000 : false,
+      ["ringing", "active"].includes(query.state.data?.status ?? "")
+        ? 4_000
+        : false,
+    staleTime: 5_000,
+    refetchOnWindowFocus: true,
   });
   const participants = useQuery({
     queryKey: ["call-participants", id],
@@ -26,6 +30,10 @@ export function CallDetailPage() {
     queryKey: ["call-assets", id],
     queryFn: async () =>
       (await api.get<CallAsset[]>("/calls/" + id + "/assets")).data,
+    refetchInterval:
+      call.data?.status === "ringing" || call.data?.status === "active"
+        ? 4_000
+        : false,
   });
 
   if (call.isPending)

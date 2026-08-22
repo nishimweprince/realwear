@@ -30,6 +30,9 @@ async function bootstrapWorker() {
     try {
       await jobs.processDueRecordingJobs();
       await jobs.sweepStuckRecordingJobs();
+      await jobs.sweepStuckScreenshots();
+      await jobs.sweepExpiredInvitations();
+      await jobs.sweepStuckCalls();
       await jobs.processDevicePresence();
       await jobs.processOrganizationPurges();
       if (Date.now() >= nextRetentionAt) {

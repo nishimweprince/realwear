@@ -38,4 +38,9 @@ export class DeviceCallsController {
   join(@CurrentDevice() device: AuthenticatedDevice, @Param('id') id: string) {
     return this.calls.joinAsDevice(device, id);
   }
+
+  @Post(':id/leave')
+  leave(@CurrentDevice() device: AuthenticatedDevice, @Param('id') id: string) {
+    return this.calls.leaveAsDevice(device, id);
+  }
 }

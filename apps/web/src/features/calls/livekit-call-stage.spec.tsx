@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ConnectionState } from "livekit-client";
+import { ConnectionQuality, ConnectionState } from "livekit-client";
 import type { Call } from "../../api/types";
 import { LiveKitCallStage, LiveRoomContents } from "./livekit-call-stage";
 
@@ -12,6 +12,8 @@ const state = vi.hoisted(() => ({
     setMicrophoneEnabled: vi.fn(),
     setCameraEnabled: vi.fn(),
   },
+  participants: [] as { identity: string; name?: string }[],
+  quality: "good" as ConnectionQuality,
   mounts: 0,
 }));
 
@@ -26,7 +28,8 @@ vi.mock("@livekit/components-react", async () => {
     },
     RoomAudioRenderer: () => null,
     useConnectionState: () => state.connection,
-    useParticipants: () => [],
+    useConnectionQualityIndicator: () => ({ quality: state.quality }),
+    useParticipants: () => state.participants,
     useTracks: () => [],
     useLocalParticipant: () => ({
       localParticipant: state.localParticipant,
@@ -47,6 +50,8 @@ const call = {
 beforeEach(() => {
   vi.useFakeTimers();
   state.connection = ConnectionState.Disconnected;
+  state.participants = [];
+  state.quality = ConnectionQuality.Good;
   state.mounts = 0;
 });
 
@@ -130,5 +135,61 @@ describe("LiveRoomContents connection recovery", () => {
     act(() => vi.advanceTimersByTime(1_500));
     fireEvent.click(screen.getByRole("button", { name: /try again/i }));
     expect(state.mounts).toBe(2);
+  });
+
+  it("shows a prominent banner while the room is reconnecting mid-call", () => {
+    state.connection = ConnectionState.Reconnecting;
+    render(
+      <LiveRoomContents
+        call={call}
+        onEnd={vi.fn()}
+        ending={false}
+        endLabel="End"
+        onRetry={vi.fn()}
+      />,
+    );
+    expect(
+      screen.getByText(/connection dropped and is trying to recover/i),
+    ).toBeInTheDocument();
+  });
+
+  it("lists connected participants by name instead of only a count", () => {
+    state.participants = [
+      { identity: "user:host", name: "Jordan Lee" },
+      { identity: "device:headset-1" },
+    ];
+    render(
+      <LiveRoomContents
+        call={call}
+        onEnd={vi.fn()}
+        ending={false}
+        endLabel="End"
+        onRetry={vi.fn()}
+      />,
+    );
+    expect(screen.getByText(/2 in room/)).toBeInTheDocument();
+    expect(screen.getByText(/Jordan Lee/)).toBeInTheDocument();
+    expect(screen.getByText(/headset-1/)).toBeInTheDocument();
+  });
+
+  it("escalates the failure message after repeated retry attempts", () => {
+    const props = {
+      call,
+      onEnd: vi.fn(),
+      ending: false,
+      endLabel: "End",
+      retryCount: 2,
+      onRetry: vi.fn(),
+    };
+    const { rerender } = render(<LiveRoomContents {...props} />);
+    state.connection = ConnectionState.Connecting;
+    rerender(<LiveRoomContents {...props} />);
+    state.connection = ConnectionState.Disconnected;
+    rerender(<LiveRoomContents {...props} />);
+    act(() => vi.advanceTimersByTime(1_500));
+
+    expect(
+      screen.getByText(/still failing after 2 attempts/i),
+    ).toBeInTheDocument();
   });
 });

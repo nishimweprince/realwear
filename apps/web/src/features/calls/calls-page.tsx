@@ -48,7 +48,11 @@ export function CallsPage() {
     "/calls",
     state,
     status ? { status } : undefined,
-    (page) => page.data.some((call) => call.status === "ringing"),
+    (page) =>
+      page.data.some(
+        (call) => call.status === "ringing" || call.status === "active",
+      ),
+    { staleTime: 5_000, refetchOnWindowFocus: true },
   );
   const columns = useMemo<ColumnDef<Call>[]>(
     () => [

@@ -30,3 +30,22 @@ export function formatDuration(start?: string | null, end?: string | null) {
 export function initials(firstName: string, lastName: string) {
   return (firstName.charAt(0) + lastName.charAt(0)).toUpperCase();
 }
+
+const END_REASON_LABELS: Record<string, string> = {
+  host_ended: "Ended by the host",
+  host_cancelled: "Cancelled by the host before anyone joined",
+  last_participant_left: "Ended after every participant left",
+  media_connection_aborted:
+    "Ended — the media connection could not reach the network (likely a blocked network path)",
+  media_room_finished: "Ended — the media room closed",
+  no_invitees_remaining: "No invitee accepted before the ring expired",
+  provider_setup_failed: "Failed to set up the media room",
+  reconciled_stale:
+    "Automatically closed after going quiet — the call likely ended without the app being told",
+  admin_force_ended: "Force-ended by an administrator",
+};
+
+export function describeEndReason(reason?: string | null) {
+  if (!reason) return "Session closed";
+  return END_REASON_LABELS[reason] ?? reason;
+}

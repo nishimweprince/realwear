@@ -1,5 +1,6 @@
 import * as Dialog from "@radix-ui/react-dialog";
 import {
+  ChevronDown,
   ContactRound,
   Boxes,
   History,
@@ -12,29 +13,52 @@ import {
   Users,
   X,
 } from "lucide-react";
-import { NavLink, Outlet } from "react-router-dom";
+import { NavLink, Outlet, useLocation } from "react-router-dom";
 import { useState } from "react";
 import { cn, initials } from "../../lib/utils";
 import { useAuth } from "../../features/auth/auth-context";
 import { InvitationCenter } from "../../features/calls/invitation-center";
 import { Button } from "../ui/button";
 
-const navigation = [
+type NavLeaf = {
+  to: string;
+  label: string;
+  icon: typeof LayoutDashboard;
+  permission?: string;
+};
+type NavGroup = {
+  label: string;
+  icon: typeof LayoutDashboard;
+  children: NavLeaf[];
+};
+type NavEntry = NavLeaf | NavGroup;
+
+function isGroup(entry: NavEntry): entry is NavGroup {
+  return "children" in entry;
+}
+
+const navigation: NavEntry[] = [
   { to: "/", label: "Readiness", icon: LayoutDashboard },
   { to: "/security", label: "Security", icon: ShieldCheck },
   { to: "/users", label: "People", icon: Users, permission: "user.read" },
   { to: "/roles", label: "Roles", icon: ShieldCheck, permission: "role.read" },
   {
-    to: "/contacts",
     label: "Contacts",
     icon: ContactRound,
-    permission: "contact.read",
-  },
-  {
-    to: "/contact-groups",
-    label: "Contact groups",
-    icon: Boxes,
-    permission: "contactGroup.read",
+    children: [
+      {
+        to: "/contacts",
+        label: "All contacts",
+        icon: ContactRound,
+        permission: "contact.read",
+      },
+      {
+        to: "/contact-groups",
+        label: "Groups",
+        icon: Boxes,
+        permission: "contactGroup.read",
+      },
+    ],
   },
   {
     to: "/devices",
@@ -77,37 +101,99 @@ function ProductMark() {
   );
 }
 
+function navLinkClassName(isActive: boolean) {
+  return cn(
+    "group flex min-h-9 items-center gap-3 rounded-md border px-3 text-[13px] font-normal transition-colors",
+    isActive
+      ? "border-[#4e7895] bg-[#2b6083] text-white"
+      : "border-transparent text-[#c2d1db] hover:bg-[#285a7d] hover:text-white",
+  );
+}
+
+function NavGroupItem({
+  group,
+  onNavigate,
+}: {
+  group: NavGroup;
+  onNavigate?: () => void;
+}) {
+  const { pathname } = useLocation();
+  const containsActiveChild = group.children.some((child) =>
+    pathname.startsWith(child.to),
+  );
+  const [open, setOpen] = useState(containsActiveChild);
+  return (
+    <div>
+      <button
+        type="button"
+        onClick={() => setOpen((value) => !value)}
+        aria-expanded={open}
+        className={navLinkClassName(containsActiveChild && !open)}
+      >
+        <group.icon size={17} aria-hidden />
+        <span className="flex-1 text-left">{group.label}</span>
+        <ChevronDown
+          size={15}
+          aria-hidden
+          className={cn("transition-transform", open && "rotate-180")}
+        />
+      </button>
+      {open && (
+        <div className="mt-1 space-y-1 border-l border-[#426b86] pl-3">
+          {group.children.map((child) => (
+            <NavLink
+              key={child.to}
+              to={child.to}
+              onClick={onNavigate}
+              className={({ isActive }) => navLinkClassName(isActive)}
+            >
+              <child.icon size={16} aria-hidden />
+              {child.label}
+            </NavLink>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function Navigation({ onNavigate }: { onNavigate?: () => void }) {
   const { user } = useAuth();
+  const visible = (permission?: string) =>
+    !permission || user?.permissions.includes(permission);
   return (
     <nav
       className="mt-7 min-h-0 flex-1 space-y-1 overflow-y-auto"
       aria-label="Primary navigation"
     >
-      {navigation
-        .filter(
-          (item) =>
-            !item.permission || user?.permissions.includes(item.permission),
-        )
-        .map((item) => (
+      {navigation.map((entry) => {
+        if (isGroup(entry)) {
+          const children = entry.children.filter((child) =>
+            visible(child.permission),
+          );
+          if (children.length === 0) return null;
+          return (
+            <NavGroupItem
+              key={entry.label}
+              group={{ ...entry, children }}
+              onNavigate={onNavigate}
+            />
+          );
+        }
+        if (!visible(entry.permission)) return null;
+        return (
           <NavLink
-            key={item.to}
-            to={item.to}
-            end={item.to === "/"}
+            key={entry.to}
+            to={entry.to}
+            end={entry.to === "/"}
             onClick={onNavigate}
-            className={({ isActive }) =>
-              cn(
-                "group flex min-h-9 items-center gap-3 rounded-md border px-3 text-[13px] font-normal transition-colors",
-                isActive
-                  ? "border-[#4e7895] bg-[#2b6083] text-white"
-                  : "border-transparent text-[#c2d1db] hover:bg-[#285a7d] hover:text-white",
-              )
-            }
+            className={({ isActive }) => navLinkClassName(isActive)}
           >
-            <item.icon size={17} aria-hidden />
-            {item.label}
+            <entry.icon size={17} aria-hidden />
+            {entry.label}
           </NavLink>
-        ))}
+        );
+      })}
     </nav>
   );
 }

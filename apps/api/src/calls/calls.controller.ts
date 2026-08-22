@@ -116,6 +116,20 @@ export class CallsController {
     });
   }
 
+  @Post(':id/force-end')
+  @RequirePermissions('call.end')
+  forceEnd(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser() user: AuthenticatedUser,
+    @Req() request: Request,
+  ) {
+    return this.calls.forceEnd(this.tenant.organizationId, id, {
+      id: user.id,
+      ip: request.ip,
+      userAgent: request.get('user-agent'),
+    });
+  }
+
   @Post(':id/screenshots')
   @RequirePermissions('asset.capture')
   screenshot(

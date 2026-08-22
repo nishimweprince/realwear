@@ -17,6 +17,7 @@ import { AuditService } from '../audit/audit.service';
 import {
   AssetResourceType,
   AssetStatus,
+  AssetType,
   Call,
   CallAsset,
   CallStatus,
@@ -27,6 +28,7 @@ import {
   DeviceSession,
   DeviceStatus,
 } from '../database/entities';
+import { CallsService } from '../calls/calls.service';
 import { ControlGrantsService } from '../calls/control-grants.service';
 import { MEDIA_PROVIDER, type MediaProvider } from '../media/media-provider';
 import { PlatformPurgeService } from '../platform/platform-purge.service';
@@ -38,6 +40,7 @@ export class JobsService {
   private readonly maxAttempts: number;
   private readonly deviceOfflineAfterMs: number;
   private readonly stuckRecordingAfterMs = 15 * 60_000;
+  private readonly stuckScreenshotAfterMs = 10 * 60_000;
 
   constructor(
     private readonly dataSource: DataSource,
@@ -56,6 +59,7 @@ export class JobsService {
     private readonly deviceCredentials: Repository<DeviceCredential>,
     private readonly controls: ControlGrantsService,
     private readonly platformPurges: PlatformPurgeService,
+    private readonly callsService: CallsService,
     config: ConfigService,
   ) {
     this.stagingDirectory = resolve(
@@ -149,6 +153,59 @@ export class JobsService {
     return { failed: stuck.length };
   }
 
+  /**
+   * Reconciles calls whose status transition depends on a LiveKit webhook
+   * that may never arrive (lost delivery, media path unreachable, etc.) —
+   * the same class of bug already fixed for recordings by
+   * sweepStuckRecordingJobs above.
+   */
+  async sweepStuckCalls(now = new Date()) {
+    return this.callsService.reconcileStaleCalls(now);
+  }
+
+  /**
+   * Invitation/ringing-call expiry was previously lazy-only, evaluated only
+   * when a user happened to poll /calls/invitations or join/respond — a call
+   * whose only invitees are devices could sit Ringing forever past its TTL.
+   */
+  async sweepExpiredInvitations() {
+    return this.callsService.sweepExpiredInvitations();
+  }
+
+  /**
+   * A screenshot asset stays Pending from createScreenshot until the client
+   * calls completeScreenshot — if that never happens (dropped upload, closed
+   * tab), the asset is otherwise invisible to both the gallery and
+   * processRetention (which only targets Ready assets).
+   */
+  async sweepStuckScreenshots(now = new Date()) {
+    const threshold = new Date(now.getTime() - this.stuckScreenshotAfterMs);
+    const stuck = await this.assets.find({
+      where: {
+        type: AssetType.Screenshot,
+        status: AssetStatus.Pending,
+        updatedAt: LessThanOrEqual(threshold),
+      },
+    });
+    for (const asset of stuck) {
+      asset.status = AssetStatus.Failed;
+      asset.metadata = {
+        ...asset.metadata,
+        failureCode: 'screenshot_never_finalized',
+      };
+      await this.assets.save(asset);
+      await this.audit.record({
+        organizationId: asset.organizationId,
+        actorUserId: null,
+        action: 'asset.capture.abandoned',
+        targetType: 'callAsset',
+        targetId: asset.id,
+        context: { failureCode: 'screenshot_never_finalized' },
+      });
+    }
+    return { failed: stuck.length };
+  }
+
   async processDueRecordingJobs(limit = 5) {
     await mkdir(this.stagingDirectory, { recursive: true });
     const due = await this.jobs.find({
@@ -215,7 +272,7 @@ export class JobsService {
   async processRetention(now = new Date(), limit = 100) {
     const candidates = await this.assets.find({
       where: { status: AssetStatus.Ready },
-      relations: { organization: true },
+      relations: { organization: true, call: true },
       order: { capturedAt: 'ASC', createdAt: 'ASC' },
       take: limit,
     });
@@ -227,6 +284,15 @@ export class JobsService {
         basis.getTime() + retentionDays * 24 * 60 * 60 * 1000,
       );
       if (expiresAt > now || !asset.providerAssetId) continue;
+      // Defensive: a call's media shouldn't be deleted while the call is
+      // still non-terminal — becomes meaningful now that the stale-call
+      // sweep can resolve calls asynchronously and out of band.
+      if (
+        asset.call &&
+        ![CallStatus.Ended, CallStatus.Failed].includes(asset.call.status)
+      ) {
+        continue;
+      }
       try {
         const outcome = await this.provider.deleteAsset({
           providerAssetId: asset.providerAssetId,

@@ -24,7 +24,7 @@ import type {
 import { ErrorState, LoadingState } from "../../components/state/state-panel";
 import { Badge } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
-import { formatDuration } from "../../lib/utils";
+import { describeEndReason, formatDuration } from "../../lib/utils";
 import { AssetGallery } from "./asset-gallery";
 import { DevicePreflight, type DeviceSelection } from "./device-preflight";
 import { FakeCallStage } from "./fake-call-stage";
@@ -202,7 +202,7 @@ export function ConsultationRoomPage() {
           </h1>
           <p className="mt-2 text-[12px] text-[#667987]">
             Duration {formatDuration(call.data.startedAt, call.data.endedAt)} ·{" "}
-            {call.data.endReason ?? "Session closed"}
+            {describeEndReason(call.data.endReason)}
           </p>
         </div>
         <div className="p-5">

@@ -3,6 +3,7 @@ import {
   RoomAudioRenderer,
   VideoTrack,
   isTrackReference,
+  useConnectionQualityIndicator,
   useConnectionState,
   useLocalParticipant,
   useParticipants,
@@ -17,15 +18,52 @@ import {
   PhoneOff,
   Radio,
   RefreshCw,
+  SignalHigh,
+  SignalLow,
+  SignalMedium,
+  SignalZero,
   TriangleAlert,
   UserRound,
 } from "lucide-react";
-import { ConnectionState, Track } from "livekit-client";
+import { ConnectionQuality, ConnectionState, Track } from "livekit-client";
 import { useEffect, useRef, useState } from "react";
 import type { Call, MediaConnection } from "../../api/types";
 import { Button } from "../../components/ui/button";
 import { cn, initials } from "../../lib/utils";
 import type { DeviceSelection } from "./device-preflight";
+
+const RETRY_GUIDANCE_THRESHOLD = 2;
+
+const QUALITY_DISPLAY: Record<
+  ConnectionQuality,
+  { label: string; icon: typeof SignalHigh; className: string }
+> = {
+  [ConnectionQuality.Excellent]: {
+    label: "Excellent signal",
+    icon: SignalHigh,
+    className: "text-[#83b6c3]",
+  },
+  [ConnectionQuality.Good]: {
+    label: "Good signal",
+    icon: SignalMedium,
+    className: "text-[#83b6c3]",
+  },
+  [ConnectionQuality.Poor]: {
+    label: "Poor signal",
+    icon: SignalLow,
+    className: "text-[#d8b774]",
+  },
+  [ConnectionQuality.Lost]: {
+    label: "Signal lost",
+    icon: SignalZero,
+    className: "text-[#c67c7c]",
+  },
+  [ConnectionQuality.Unknown]: {
+    label: "Signal unknown",
+    icon: SignalZero,
+    className: "text-[#c2d1db]",
+  },
+};
 
 export function LiveKitCallStage({
   call,
@@ -71,6 +109,7 @@ export function LiveKitCallStage({
         onEnd={onEnd}
         ending={ending}
         endLabel={endLabel}
+        retryCount={attempt}
         onRetry={() => setAttempt((n) => n + 1)}
       >
         {children}
@@ -85,6 +124,7 @@ export function LiveRoomContents({
   onEnd,
   ending,
   endLabel,
+  retryCount = 0,
   onRetry,
   children,
 }: {
@@ -92,6 +132,7 @@ export function LiveRoomContents({
   onEnd: () => void;
   ending: boolean;
   endLabel: string;
+  retryCount?: number;
   onRetry: () => void;
   children?: React.ReactNode;
 }) {
@@ -102,7 +143,13 @@ export function LiveRoomContents({
   ]);
   const { localParticipant, isMicrophoneEnabled, isCameraEnabled } =
     useLocalParticipant();
+  const { quality } = useConnectionQualityIndicator();
   const connected = connectionState === ConnectionState.Connected;
+  const reconnecting = connectionState === ConnectionState.Reconnecting;
+  const participantNames = participants.map(
+    (participant) =>
+      participant.name ?? participant.identity.replace(/^(user|device):/, ""),
+  );
 
   // The room starts in Disconnected before the very first connect attempt
   // even begins, so only treat Disconnected as a real failure once we've
@@ -154,7 +201,7 @@ export function LiveRoomContents({
   return (
     <>
       <div className="relative min-h-[360px] overflow-hidden rounded-xl border border-[#315c77] bg-[#112f43] p-3 shadow-[0_20px_54px_rgba(23,59,87,.16)] sm:p-4">
-        <div className="mb-3 flex items-center justify-between text-[10px] text-[#c2d1db]">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-[10px] text-[#c2d1db]">
           <span className="inline-flex items-center gap-2">
             <span
               className={cn(
@@ -163,9 +210,26 @@ export function LiveRoomContents({
               )}
             />
             {connected ? "Media connected" : connectionState}
+            <QualityIcon quality={quality} />
           </span>
-          <span>{participants.length} in room</span>
+          <span
+            className="max-w-full truncate"
+            title={participantNames.join(", ")}
+          >
+            {participants.length} in room
+            {participantNames.length > 0 && ` · ${participantNames.join(", ")}`}
+          </span>
         </div>
+        {reconnecting && (
+          <div
+            role="status"
+            className="mb-3 flex items-center gap-2 rounded-lg bg-[#4a3a1a] px-3 py-2 text-[11px] text-[#f4dfa8] ring-1 ring-[#d8b774]/40"
+          >
+            <RefreshCw className="animate-spin" size={13} />
+            The connection dropped and is trying to recover — audio and video
+            may be degraded until it does.
+          </div>
+        )}
         {showFailure ? (
           <div className="grid min-h-[290px] place-items-center rounded-lg bg-[#173b57] p-6 text-center ring-1 ring-white/10">
             <div className="max-w-sm">
@@ -174,9 +238,9 @@ export function LiveRoomContents({
                 Could not connect the media session
               </p>
               <p className="mt-2 text-[11px] leading-5 text-[#c2d1db]">
-                Signaling reached the server, but the audio/video connection
-                itself never came up. This is usually a blocked network path
-                rather than an account or call problem.
+                {retryCount >= RETRY_GUIDANCE_THRESHOLD
+                  ? `Still failing after ${retryCount} attempts — this points to a network path (firewall, VPN, or hotel/venue Wi-Fi) blocking the media connection rather than a one-off blip. Try a different network, or contact your network administrator.`
+                  : "Signaling reached the server, but the audio/video connection itself never came up. This is usually a blocked network path rather than an account or call problem."}
               </p>
               <Button
                 size="sm"
@@ -279,5 +343,20 @@ export function LiveRoomContents({
         ) : null}
       </div>
     </>
+  );
+}
+
+function QualityIcon({ quality }: { quality: ConnectionQuality }) {
+  const display =
+    QUALITY_DISPLAY[quality] ?? QUALITY_DISPLAY[ConnectionQuality.Unknown];
+  const Icon = display.icon;
+  return (
+    <span
+      className={cn("inline-flex items-center", display.className)}
+      title={display.label}
+    >
+      <Icon size={13} aria-hidden />
+      <span className="sr-only">{display.label}</span>
+    </span>
   );
 }

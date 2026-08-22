@@ -57,6 +57,11 @@ export interface MediaWebhookEvent {
   };
 }
 
+export interface RoomState {
+  exists: boolean;
+  participantCount: number;
+}
+
 export interface MediaProvider {
   readonly kind: MediaProviderKind;
   createRoom(options: CreateRoomOptions): Promise<{ roomName: string }>;
@@ -78,4 +83,11 @@ export interface MediaProvider {
     rawBody: Buffer,
     authorization?: string,
   ): Promise<MediaWebhookEvent>;
+  /**
+   * Queries the provider directly for whether a room is still live, instead
+   * of relying on a webhook having arrived — used by the stuck-call
+   * reconciliation sweep to tell "genuinely still active" apart from
+   * "webhook never came" before force-ending a call.
+   */
+  getRoomState(roomName: string): Promise<RoomState>;
 }

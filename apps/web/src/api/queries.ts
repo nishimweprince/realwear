@@ -14,6 +14,7 @@ export function usePageQuery<T>(
   state: DataTableState,
   filters?: Record<string, string>,
   pollWhen?: (data: PageResponse<T>) => boolean,
+  options?: { staleTime?: number; refetchOnWindowFocus?: boolean },
 ) {
   return useQuery({
     queryKey: [key, state, filters],
@@ -35,6 +36,8 @@ export function usePageQuery<T>(
     placeholderData: (previous) => previous,
     refetchInterval: (query) =>
       query.state.data && pollWhen?.(query.state.data) ? 3_000 : false,
+    staleTime: options?.staleTime,
+    refetchOnWindowFocus: options?.refetchOnWindowFocus,
   });
 }
 

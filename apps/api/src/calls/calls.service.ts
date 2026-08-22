@@ -16,6 +16,7 @@ import {
   type EntityManager,
   In,
   IsNull,
+  LessThanOrEqual,
   Repository,
 } from 'typeorm';
 import { ASSET_PROVIDER, type AssetProvider } from '../assets/asset-provider';
@@ -38,6 +39,7 @@ import {
   ControlGrant,
   ControlGrantStatus,
   Device,
+  DeviceStatus,
   MediaWebhookEvent,
   Organization,
   ParticipantRole,
@@ -188,7 +190,11 @@ export class CallsService {
       await this.calls.save(call);
       const connection = await this.issueConnection(call, user, 'host');
       await this.simulateFakeJoin(call, user);
-      await this.publishRings(call, targets.deviceIds, user.id);
+      await this.publishRings(
+        call,
+        await this.onlineDeviceIds(targets.deviceIds),
+        user.id,
+      );
       await this.audit.record({
         organizationId,
         actorUserId: user.id,
@@ -376,7 +382,11 @@ export class CallsService {
       await this.calls.save(call);
       const connection = await this.issueDeviceConnection(call, device, 'host');
       await this.simulateFakeDeviceJoin(call, device);
-      await this.publishRings(call, targets.deviceIds, null);
+      await this.publishRings(
+        call,
+        await this.onlineDeviceIds(targets.deviceIds),
+        null,
+      );
       await this.audit.record({
         organizationId: device.organizationId,
         actorUserId: null,
@@ -451,6 +461,14 @@ export class CallsService {
       await this.declineDelivery(invitation);
       await this.failWhenNoInviteesRemain(invitation.call);
     }
+    await this.audit.record({
+      organizationId: device.organizationId,
+      actorUserId: null,
+      action: 'device.call.invitation.responded',
+      targetType: 'call',
+      targetId: callId,
+      context: { deviceId: device.id, response },
+    });
     return invitation;
   }
 
@@ -493,10 +511,86 @@ export class CallsService {
       isHost ? 'host' : 'participant',
     );
     await this.simulateFakeDeviceJoin(call, device);
+    await this.audit.record({
+      organizationId: device.organizationId,
+      actorUserId: null,
+      action: 'device.call.joined',
+      targetType: 'call',
+      targetId: call.id,
+      context: { deviceId: device.id, role: isHost ? 'host' : 'participant' },
+    });
     return {
       call: (await this.calls.findOne({ where: { id: call.id } })) ?? call,
       connection,
     };
+  }
+
+  /**
+   * Explicit device-initiated leave. Previously a device closing the app
+   * only tore down its local LiveKit connection and relied entirely on
+   * LiveKit's own disconnect webhook (and its 15-minute emptyTimeout grace)
+   * to tell the backend anything happened — this gives the common "wearer
+   * closes the app" path a direct signal instead.
+   */
+  async leaveAsDevice(device: AuthenticatedDevice, callId: string) {
+    const call = await this.calls.findOne({
+      where: { id: callId, organizationId: device.organizationId },
+    });
+    if (!call) throw new NotFoundException('Call not found');
+    if (this.stateMachine.isTerminal(call.status)) return call;
+    const now = new Date();
+    const result = await this.dataSource.transaction(async (manager) => {
+      await manager
+        .getRepository(CallParticipant)
+        .createQueryBuilder()
+        .update()
+        .set({ leftAt: now })
+        .where('callId = :callId', { callId })
+        .andWhere('organizationId = :organizationId', {
+          organizationId: device.organizationId,
+        })
+        .andWhere('deviceId = :deviceId', { deviceId: device.id })
+        .andWhere('leftAt IS NULL')
+        .execute();
+      const fresh = await manager.getRepository(Call).findOne({
+        where: { id: callId, organizationId: device.organizationId },
+        lock: { mode: 'pessimistic_write' },
+      });
+      if (!fresh)
+        return { call, closed: false, egressId: null as string | null };
+      const closed = await this.closeCallIfNoParticipantsRemain(
+        manager,
+        fresh,
+        now,
+      );
+      if (!closed) return { call: fresh, closed: false, egressId: null };
+      const job = await manager.getRepository(RecordingJob).findOne({
+        where: { callId, organizationId: device.organizationId },
+      });
+      return { call: fresh, closed: true, egressId: job?.egressId ?? null };
+    });
+    if (result.closed) {
+      await this.controls.closeForCall(
+        device.organizationId,
+        callId,
+        'call_ended',
+      );
+      if (result.egressId) {
+        await this.media.stopRecording(result.egressId).catch(() => undefined);
+      }
+      if (result.call.roomName) {
+        await this.media.endRoom(result.call.roomName).catch(() => undefined);
+      }
+    }
+    await this.audit.record({
+      organizationId: device.organizationId,
+      actorUserId: null,
+      action: 'device.call.left',
+      targetType: 'call',
+      targetId: callId,
+      context: { deviceId: device.id },
+    });
+    return result.call;
   }
 
   async listInvitations(organizationId: string, userId: string) {
@@ -558,6 +652,14 @@ export class CallsService {
       }
       const connection = await this.issueConnection(hostedCall, user, 'host');
       await this.simulateFakeJoin(hostedCall, user);
+      await this.audit.record({
+        organizationId,
+        actorUserId: user.id,
+        action: 'call.joined',
+        targetType: 'call',
+        targetId: hostedCall.id,
+        context: { role: 'host' },
+      });
       return {
         call:
           (await this.calls.findOne({ where: { id: hostedCall.id } })) ??
@@ -598,6 +700,14 @@ export class CallsService {
       'participant',
     );
     await this.simulateFakeJoin(invitation.call, user);
+    await this.audit.record({
+      organizationId,
+      actorUserId: user.id,
+      action: 'call.joined',
+      targetType: 'call',
+      targetId: invitation.call.id,
+      context: { role: 'participant' },
+    });
     return {
       call:
         (await this.calls.findOne({ where: { id: invitation.call.id } })) ??
@@ -644,10 +754,99 @@ export class CallsService {
       await this.declineDelivery(invitation);
       await this.failWhenNoInviteesRemain(invitation.call);
     }
+    await this.audit.record({
+      organizationId,
+      actorUserId: userId,
+      action: 'call.invitation.responded',
+      targetType: 'call',
+      targetId: callId,
+      context: { response },
+    });
     return invitation;
   }
 
   async end(organizationId: string, callId: string, actor: ActorContext) {
+    return this.terminateCall(organizationId, callId, {
+      actorUserId: actor.id,
+      ip: actor.ip,
+      userAgent: actor.userAgent,
+      auditAction: 'call.end',
+      reasonFor: (target) =>
+        target === CallStatus.Ended ? 'host_ended' : 'host_cancelled',
+    });
+  }
+
+  /**
+   * Admin escape hatch for a call the reconciliation sweep couldn't safely
+   * resolve on its own (e.g. the media provider itself is unreachable) —
+   * same cleanup path as a normal host end, just explicitly forced.
+   */
+  async forceEnd(organizationId: string, callId: string, actor: ActorContext) {
+    return this.terminateCall(organizationId, callId, {
+      actorUserId: actor.id,
+      ip: actor.ip,
+      userAgent: actor.userAgent,
+      auditAction: 'call.force_end',
+      reasonFor: () => 'admin_force_ended',
+    });
+  }
+
+  /**
+   * Finds calls stuck in Ringing/Active well past a safety threshold and
+   * reconciles them against the media provider's own room state, instead of
+   * relying solely on a LiveKit webhook that may have been lost — the same
+   * failure mode already handled for recordings by sweepStuckRecordingJobs.
+   */
+  async reconcileStaleCalls(now = new Date()) {
+    const ringingTtlMs =
+      this.config.get<number>('CALL_INVITATION_TTL_SECONDS', 900) * 1000;
+    const ringingThreshold = new Date(now.getTime() - ringingTtlMs * 2);
+    const activeThreshold = new Date(now.getTime() - 16 * 60_000);
+    const stuck = await this.calls.find({
+      where: [
+        {
+          status: CallStatus.Ringing,
+          updatedAt: LessThanOrEqual(ringingThreshold),
+        },
+        {
+          status: CallStatus.Active,
+          updatedAt: LessThanOrEqual(activeThreshold),
+        },
+      ],
+    });
+    let reconciled = 0;
+    for (const call of stuck) {
+      if (await this.reconcileIfRoomGone(call)) reconciled += 1;
+    }
+    return { scanned: stuck.length, reconciled };
+  }
+
+  private async reconcileIfRoomGone(call: Call) {
+    const state = call.roomName
+      ? await this.media.getRoomState(call.roomName)
+      : { exists: false, participantCount: 0 };
+    if (state.exists && state.participantCount > 0) return false;
+    await this.terminateCall(call.organizationId, call.id, {
+      actorUserId: null,
+      auditAction: 'call.reconciled',
+      reasonFor: () => 'reconciled_stale',
+      contextPatch: { reconciled: true },
+    });
+    return true;
+  }
+
+  private async terminateCall(
+    organizationId: string,
+    callId: string,
+    options: {
+      actorUserId: string | null;
+      ip?: string;
+      userAgent?: string;
+      auditAction: string;
+      reasonFor: (target: CallStatus) => string;
+      contextPatch?: Record<string, unknown>;
+    },
+  ) {
     const result = await this.dataSource.transaction(async (manager) => {
       const call = await manager.getRepository(Call).findOne({
         where: { id: callId, organizationId },
@@ -664,8 +863,10 @@ export class CallsService {
       this.stateMachine.assertTransition(call.status, target);
       call.status = target;
       call.endedAt = new Date();
-      call.endReason =
-        target === CallStatus.Ended ? 'host_ended' : 'host_cancelled';
+      call.endReason = options.reasonFor(target);
+      if (options.contextPatch) {
+        call.context = { ...call.context, ...options.contextPatch };
+      }
       await manager.getRepository(Call).save(call);
       await manager
         .getRepository(CallParticipant)
@@ -681,7 +882,11 @@ export class CallsService {
     });
 
     if (result.cleanup) {
-      await this.controls.closeForCall(organizationId, callId, 'call_ended');
+      await this.controls.closeForCall(
+        organizationId,
+        callId,
+        result.call.endReason ?? 'call_ended',
+      );
       if (result.egressId) {
         await this.media.stopRecording(result.egressId).catch(() => undefined);
       }
@@ -690,13 +895,13 @@ export class CallsService {
       }
       await this.audit.record({
         organizationId,
-        actorUserId: actor.id,
-        action: 'call.end',
+        actorUserId: options.actorUserId,
+        action: options.auditAction,
         targetType: 'call',
         targetId: callId,
-        ip: actor.ip,
-        userAgent: actor.userAgent,
-        context: { status: result.call.status },
+        ip: options.ip,
+        userAgent: options.userAgent,
+        context: { status: result.call.status, reason: result.call.endReason },
       });
     }
     return result.call;
@@ -1306,26 +1511,38 @@ export class CallsService {
     }
     if (
       event.type !== 'participant_joined' &&
-      call.status === CallStatus.Active
+      (await this.closeCallIfNoParticipantsRemain(
+        manager,
+        call,
+        event.occurredAt,
+      ))
     ) {
-      const connected = await repo.count({
-        where: {
-          callId: call.id,
-          organizationId: call.organizationId,
-          leftAt: IsNull(),
-        },
-      });
-      if (connected === 0) {
-        this.stateMachine.assertTransition(call.status, CallStatus.Ended);
-        call.status = CallStatus.Ended;
-        call.endedAt = event.occurredAt;
-        call.endReason = 'last_participant_left';
-        await manager.getRepository(Call).save(call);
-        await this.closeOutstandingInvitees(manager, call, event.occurredAt);
-        return { startRecording: false, endRoom: true };
-      }
+      return { startRecording: false, endRoom: true };
     }
     return { startRecording: false, endRoom: false };
+  }
+
+  private async closeCallIfNoParticipantsRemain(
+    manager: EntityManager,
+    call: Call,
+    occurredAt: Date,
+  ) {
+    if (call.status !== CallStatus.Active) return false;
+    const connected = await manager.getRepository(CallParticipant).count({
+      where: {
+        callId: call.id,
+        organizationId: call.organizationId,
+        leftAt: IsNull(),
+      },
+    });
+    if (connected > 0) return false;
+    this.stateMachine.assertTransition(call.status, CallStatus.Ended);
+    call.status = CallStatus.Ended;
+    call.endedAt = occurredAt;
+    call.endReason = 'last_participant_left';
+    await manager.getRepository(Call).save(call);
+    await this.closeOutstandingInvitees(manager, call, occurredAt);
+    return true;
   }
 
   private async applyRoomFinished(
@@ -1513,45 +1730,70 @@ export class CallsService {
     );
   }
 
-  private async expireInvitations(organizationId: string, userId?: string) {
-    const builder = this.invitations
+  /**
+   * Also runs organization-wide from the worker's periodic sweep — expiry
+   * was previously lazy-only (triggered by a user polling invitations, or
+   * joining/responding), so a call whose only invitees are devices could sit
+   * Ringing forever past its TTL if no human ever opened the invitation
+   * center for that org.
+   */
+  async sweepExpiredInvitations() {
+    await this.expireInvitations();
+  }
+
+  private async expireInvitations(organizationId?: string, userId?: string) {
+    const now = new Date();
+    const invitationBuilder = this.invitations
       .createQueryBuilder()
       .update()
       .set({
         status: CallInvitationStatus.Expired,
-        respondedAt: new Date(),
+        respondedAt: now,
       })
-      .where('organizationId = :organizationId', { organizationId })
-      .andWhere('status IN (:...statuses)', {
+      .where('status IN (:...statuses)', {
         statuses: [CallInvitationStatus.Invited, CallInvitationStatus.Accepted],
       })
-      .andWhere('expiresAt <= :now', { now: new Date() });
-    builder.andWhere(
-      `"callId" IN (SELECT "id" FROM "calls" WHERE "status" = :ringingStatus)`,
-      { ringingStatus: CallStatus.Ringing },
-    );
-    if (userId) builder.andWhere('invitedUserId = :userId', { userId });
-    await builder.execute();
+      .andWhere('expiresAt <= :now', { now })
+      .andWhere(
+        `"callId" IN (SELECT "id" FROM "calls" WHERE "status" = :ringingStatus)`,
+        { ringingStatus: CallStatus.Ringing },
+      );
+    if (organizationId) {
+      invitationBuilder.andWhere('organizationId = :organizationId', {
+        organizationId,
+      });
+    }
+    if (userId)
+      invitationBuilder.andWhere('invitedUserId = :userId', { userId });
+    await invitationBuilder.execute();
 
-    await this.invitees
+    const inviteeBuilder = this.invitees
       .createQueryBuilder()
       .update()
       .set({
         status: CallInviteeStatus.Expired,
-        respondedAt: new Date(),
+        respondedAt: now,
       })
-      .where('organizationId = :organizationId', { organizationId })
-      .andWhere('status IN (:...statuses)', {
+      .where('status IN (:...statuses)', {
         statuses: [CallInviteeStatus.Invited, CallInviteeStatus.Accepted],
       })
-      .andWhere('expiresAt <= :now', { now: new Date() })
-      .execute();
+      .andWhere('expiresAt <= :now', { now });
+    if (organizationId) {
+      inviteeBuilder.andWhere('organizationId = :organizationId', {
+        organizationId,
+      });
+    }
+    await inviteeBuilder.execute();
 
-    const callsWithoutInvitees = await this.calls
+    const ringingQuery = this.calls
       .createQueryBuilder('call')
-      .where('call.organizationId = :organizationId', { organizationId })
-      .andWhere('call.status = :status', { status: CallStatus.Ringing })
-      .getMany();
+      .where('call.status = :status', { status: CallStatus.Ringing });
+    if (organizationId) {
+      ringingQuery.andWhere('call.organizationId = :organizationId', {
+        organizationId,
+      });
+    }
+    const callsWithoutInvitees = await ringingQuery.getMany();
     await Promise.all(
       callsWithoutInvitees.map((call) => this.failWhenNoInviteesRemain(call)),
     );
@@ -1594,6 +1836,14 @@ export class CallsService {
     if (call.roomName) {
       await this.media.endRoom(call.roomName).catch(() => undefined);
     }
+    await this.audit.record({
+      organizationId: call.organizationId,
+      actorUserId: null,
+      action: 'call.failed',
+      targetType: 'call',
+      targetId: call.id,
+      context: { reason: 'no_invitees_remaining' },
+    });
   }
 
   private async cleanupMediaAfterLastParticipant(callId: string) {
@@ -1844,6 +2094,20 @@ export class CallsService {
         },
       };
     });
+  }
+
+  private async onlineDeviceIds(deviceIds: string[]) {
+    if (!deviceIds.length) return [];
+    // Ringing a device the system already knows is offline can never be
+    // answered — it only leaves a Ringing call waiting out its full TTL for
+    // no reason. The invitation/invitee rows are still created normally so
+    // the device sees it if it reconnects before expiry; only the push is
+    // skipped.
+    const online = await this.dataSource.getRepository(Device).find({
+      where: { id: In(deviceIds), status: DeviceStatus.Online },
+      select: ['id'],
+    });
+    return online.map((device) => device.id);
   }
 
   private async publishRings(

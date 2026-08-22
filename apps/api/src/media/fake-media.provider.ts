@@ -67,6 +67,11 @@ export class FakeMediaProvider implements MediaProvider {
     return Promise.resolve();
   }
 
+  getRoomState(roomName: string) {
+    const exists = this.rooms.has(roomName);
+    return Promise.resolve({ exists, participantCount: exists ? 1 : 0 });
+  }
+
   verifyWebhook(
     rawBody: Buffer,
     authorization?: string,

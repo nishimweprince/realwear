@@ -125,8 +125,10 @@ export function ControlCustodyPanel({
             </p>
             <p role="timer">
               {remaining > 0
-                ? `Time remaining ${Math.floor(remaining / 60)}:${String(remaining % 60).padStart(2, "0")}`
-                : "The grant has reached its time limit."}
+                ? `${open.status === "requested" ? "Request expires in" : "Time remaining"} ${Math.floor(remaining / 60)}:${String(remaining % 60).padStart(2, "0")}`
+                : open.status === "requested"
+                  ? "The request expired without a response from the wearer."
+                  : "The grant has reached its time limit."}
             </p>
           </div>
         ) : latest ? (
@@ -187,7 +189,9 @@ export function ControlCustodyPanel({
                   variant="secondary"
                   aria-label="Zoom out"
                   disabled={
-                    issue.isPending || !open.grantedActions.includes("zoom")
+                    issue.isPending ||
+                    remaining <= 0 ||
+                    !open.grantedActions.includes("zoom")
                   }
                   onClick={() => {
                     const level = Math.max(1, zoom - 0.5);
@@ -202,7 +206,9 @@ export function ControlCustodyPanel({
                   variant="secondary"
                   aria-label="Zoom in"
                   disabled={
-                    issue.isPending || !open.grantedActions.includes("zoom")
+                    issue.isPending ||
+                    remaining <= 0 ||
+                    !open.grantedActions.includes("zoom")
                   }
                   onClick={() => {
                     const level = Math.min(5, zoom + 0.5);
@@ -219,7 +225,9 @@ export function ControlCustodyPanel({
               variant="secondary"
               className="w-full"
               disabled={
-                issue.isPending || !open.grantedActions.includes("torch")
+                issue.isPending ||
+                remaining <= 0 ||
+                !open.grantedActions.includes("torch")
               }
               onClick={() => {
                 const enabled = !torch;
@@ -234,21 +242,25 @@ export function ControlCustodyPanel({
               variant="secondary"
               className="w-full"
               disabled={
-                issue.isPending || !open.grantedActions.includes("capture")
+                issue.isPending ||
+                remaining <= 0 ||
+                !open.grantedActions.includes("capture")
               }
               onClick={() => issue.mutate({ action: "capture", args: {} })}
             >
               <Camera size={14} /> Trigger capture
             </Button>
-            <Button
-              size="sm"
-              variant="quiet"
-              className="w-full"
-              disabled={revoke.isPending}
-              onClick={() => revoke.mutate()}
-            >
-              Release control
-            </Button>
+            <Can permission="call.control">
+              <Button
+                size="sm"
+                variant="quiet"
+                className="w-full"
+                disabled={revoke.isPending}
+                onClick={() => revoke.mutate()}
+              >
+                Release control
+              </Button>
+            </Can>
           </div>
         )}
         {(request.isError || issue.isError || revoke.isError) && (

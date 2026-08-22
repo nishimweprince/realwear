@@ -135,6 +135,18 @@ export class LiveKitMediaProvider implements MediaProvider {
     await this.rooms.deleteRoom(roomName);
   }
 
+  async getRoomState(roomName: string) {
+    try {
+      const [room] = await this.rooms.listRooms([roomName]);
+      return {
+        exists: Boolean(room),
+        participantCount: room?.numParticipants ?? 0,
+      };
+    } catch {
+      return { exists: false, participantCount: 0 };
+    }
+  }
+
   async verifyWebhook(
     rawBody: Buffer,
     authorization?: string,

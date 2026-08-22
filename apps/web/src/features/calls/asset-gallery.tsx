@@ -143,6 +143,8 @@ export function AssetGallery({ assets }: { assets: CallAsset[] }) {
                 <AlertTriangle size={16} />
               ) : asset.status === "deleted" ? (
                 <Trash2 size={16} />
+              ) : asset.status === "pending" ? (
+                <LoaderCircle className="animate-spin" size={16} />
               ) : asset.resourceType === "video" ? (
                 <Play size={16} />
               ) : (
@@ -165,6 +167,13 @@ export function AssetGallery({ assets }: { assets: CallAsset[] }) {
               {asset.status === "deleted" && (
                 <p className="mt-1 text-[10px] text-[#667987]">
                   Removed under the organization retention policy.
+                </p>
+              )}
+              {asset.status === "pending" && (
+                <p className="mt-1 text-[10px] text-[#667987]">
+                  {asset.type === "recording"
+                    ? "Processing — the recording is still being ingested."
+                    : "Processing — finishing the upload."}
                 </p>
               )}
             </div>

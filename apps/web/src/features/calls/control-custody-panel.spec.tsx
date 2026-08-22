@@ -99,4 +99,59 @@ describe("ControlCustodyPanel", () => {
       screen.queryByRole("button", { name: "Zoom in" }),
     ).not.toBeInTheDocument();
   });
+
+  it("disables camera actions once a held grant has locally lapsed, before the next poll", async () => {
+    const grant: ControlGrant = {
+      id: "grant-2",
+      callId: "call-1",
+      deviceId: participant.deviceId!,
+      holderUserId: user.id,
+      holderName: "Avery Morgan",
+      deviceLabel: participant.displayName,
+      status: "active",
+      requestedActions: ["zoom", "torch", "capture"],
+      grantedActions: ["zoom", "torch", "capture"],
+      requestedAt: new Date().toISOString(),
+      grantedAt: new Date().toISOString(),
+      // Already in the past — the grant is stale even though this stale
+      // response is still what the panel currently has.
+      expiresAt: new Date(Date.now() - 1_000).toISOString(),
+      releasedAt: null,
+      releaseReason: null,
+      lastIssuedSequence: 0,
+      lastExecutedSequence: 0,
+    };
+    get.mockResolvedValue({ data: [grant] });
+    useSessionStore.getState().setSession("token", user);
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+
+    render(
+      <AuthContext.Provider
+        value={{
+          initializing: false,
+          user,
+          login: vi.fn(),
+          logout: vi.fn(),
+        }}
+      >
+        <QueryClientProvider client={queryClient}>
+          <ControlCustodyPanel
+            callId="call-1"
+            participants={[participant]}
+            onCapture={vi.fn()}
+          />
+        </QueryClientProvider>
+      </AuthContext.Provider>,
+    );
+
+    expect(
+      await screen.findByText(/reached its time limit/i),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Zoom in" })).toBeDisabled();
+    expect(
+      screen.getByRole("button", { name: /trigger capture/i }),
+    ).toBeDisabled();
+  });
 });

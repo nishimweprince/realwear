@@ -23,7 +23,16 @@ export function DeviceCallRoom({
     response: CallConnectionResponse;
     selection: DeviceSelection;
   } | null>(null);
-  const leave = () => useDeviceSessionStore.getState().setActiveCallId(null);
+  const leaveLocal = () =>
+    useDeviceSessionStore.getState().setActiveCallId(null);
+  const leaveCall = useMutation({
+    mutationFn: async () => {
+      await deviceApi
+        .post(`/device/calls/${callId}/leave`)
+        .catch(() => undefined);
+    },
+    onSettled: leaveLocal,
+  });
   const join = useMutation({
     mutationFn: async (selection: DeviceSelection) => ({
       response: (
@@ -48,7 +57,7 @@ export function DeviceCallRoom({
               Prepare to join
             </h1>
           </div>
-          <Button variant="quiet" size="sm" onClick={leave}>
+          <Button variant="quiet" size="sm" onClick={leaveLocal}>
             Leave
           </Button>
         </div>
@@ -103,17 +112,17 @@ export function DeviceCallRoom({
           call={call}
           connection={connection}
           devices={joined.selection}
-          ending={false}
+          ending={leaveCall.isPending}
           endLabel="Leave call"
-          onEnd={leave}
+          onEnd={() => leaveCall.mutate()}
         />
       ) : (
         <FakeCallStage
           call={call}
           participants={[fakeParticipant]}
-          ending={false}
+          ending={leaveCall.isPending}
           endLabel="Leave call"
-          onEnd={leave}
+          onEnd={() => leaveCall.mutate()}
         />
       )}
     </div>
