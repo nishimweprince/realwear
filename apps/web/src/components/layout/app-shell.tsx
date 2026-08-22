@@ -101,9 +101,13 @@ function ProductMark() {
   );
 }
 
-function navLinkClassName(isActive: boolean) {
+function navLinkClassName(isActive: boolean, nested = false) {
   return cn(
-    "group flex min-h-9 items-center gap-3 rounded-md border px-3 text-[13px] font-normal transition-colors",
+    "group flex min-h-9 items-center gap-3 rounded-md border text-[13px] font-normal transition-colors",
+    // Nested items keep the same outer width as top-level items (indenting
+    // via the container instead shrinks the whole row, which reads as a
+    // narrower, misaligned button rather than a nested one).
+    nested ? "pl-7 pr-3" : "px-3",
     isActive
       ? "border-[#4e7895] bg-[#2b6083] text-white"
       : "border-transparent text-[#c2d1db] hover:bg-[#285a7d] hover:text-white",
@@ -139,13 +143,13 @@ function NavGroupItem({
         />
       </button>
       {open && (
-        <div className="mt-1 space-y-1 border-l border-[#426b86] pl-3">
+        <div className="mt-1 space-y-1">
           {group.children.map((child) => (
             <NavLink
               key={child.to}
               to={child.to}
               onClick={onNavigate}
-              className={({ isActive }) => navLinkClassName(isActive)}
+              className={({ isActive }) => navLinkClassName(isActive, true)}
             >
               <child.icon size={16} aria-hidden />
               {child.label}
