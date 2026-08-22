@@ -15,6 +15,14 @@ export * from './email-delivery.entity';
 export * from './enums';
 export * from './organization.entity';
 export * from './password-reset-token.entity';
+export * from './platform-audit-log.entity';
+export * from './platform-invitation.entity';
+export * from './platform-mfa-challenge.entity';
+export * from './platform-mfa-recovery-code.entity';
+export * from './platform-permission.entity';
+export * from './platform-refresh-session.entity';
+export * from './platform-role.entity';
+export * from './platform-user.entity';
 export * from './permission.entity';
 export * from './media-webhook-event.entity';
 export * from './recording-job.entity';
@@ -41,6 +49,14 @@ import { Organization } from './organization.entity';
 import { MediaWebhookEvent } from './media-webhook-event.entity';
 import { Permission } from './permission.entity';
 import { PasswordResetToken } from './password-reset-token.entity';
+import { PlatformAuditLog } from './platform-audit-log.entity';
+import { PlatformInvitation } from './platform-invitation.entity';
+import { PlatformMfaChallenge } from './platform-mfa-challenge.entity';
+import { PlatformMfaRecoveryCode } from './platform-mfa-recovery-code.entity';
+import { PlatformPermission } from './platform-permission.entity';
+import { PlatformRefreshSession } from './platform-refresh-session.entity';
+import { PlatformRole } from './platform-role.entity';
+import { PlatformUser } from './platform-user.entity';
 import { RecordingJob } from './recording-job.entity';
 import { RefreshSession } from './refresh-session.entity';
 import { Role } from './role.entity';
@@ -53,6 +69,14 @@ export const ENTITIES = [
   RefreshSession,
   UserInvitation,
   PasswordResetToken,
+  PlatformUser,
+  PlatformRole,
+  PlatformPermission,
+  PlatformRefreshSession,
+  PlatformInvitation,
+  PlatformMfaChallenge,
+  PlatformMfaRecoveryCode,
+  PlatformAuditLog,
   EmailDelivery,
   Permission,
   Role,

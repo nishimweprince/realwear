@@ -13,6 +13,7 @@ import {
 import { CallsModule } from '../calls/calls.module';
 import { MediaModule } from '../media/media.module';
 import { JobsService } from './jobs.service';
+import { PlatformModule } from '../platform/platform.module';
 
 @Module({
   imports: [
@@ -28,6 +29,7 @@ import { JobsService } from './jobs.service';
     AuditModule,
     MediaModule,
     CallsModule,
+    PlatformModule,
   ],
   providers: [JobsService],
   exports: [JobsService],

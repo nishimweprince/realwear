@@ -41,6 +41,55 @@ export class EnvironmentVariables {
   JWT_REFRESH_TTL = '7d';
 
   @IsString()
+  PLATFORM_JWT_ACCESS_SECRET!: string;
+
+  @IsString()
+  PLATFORM_JWT_REFRESH_SECRET!: string;
+
+  @IsString()
+  PLATFORM_JWT_ACCESS_TTL = '5m';
+
+  @IsString()
+  PLATFORM_JWT_REFRESH_TTL = '24h';
+
+  @IsString()
+  PLATFORM_AUTH_TOKEN_SECRET!: string;
+
+  @IsString()
+  PLATFORM_MFA_ENCRYPTION_KEY!: string;
+
+  @IsInt()
+  @Min(60)
+  @Type(() => Number)
+  PLATFORM_MFA_CHALLENGE_TTL_SECONDS = 300;
+
+  @IsInt()
+  @Min(300)
+  @Type(() => Number)
+  PLATFORM_INVITATION_TTL_SECONDS = 86_400;
+
+  @IsInt()
+  @Min(1)
+  @Type(() => Number)
+  ORGANIZATION_PURGE_GRACE_DAYS = 30;
+
+  @IsOptional()
+  @IsEmail()
+  PLATFORM_OWNER_EMAIL?: string;
+
+  @IsOptional()
+  @IsString()
+  PLATFORM_OWNER_PASSWORD?: string;
+
+  @IsOptional()
+  @IsString()
+  PLATFORM_OWNER_FIRST_NAME?: string;
+
+  @IsOptional()
+  @IsString()
+  PLATFORM_OWNER_LAST_NAME?: string;
+
+  @IsString()
   AUTH_TOKEN_SECRET!: string;
 
   @IsIn(['fake', 'resend'])
@@ -197,12 +246,33 @@ export function validateEnvironment(config: Record<string, unknown>) {
     validated.JWT_ACCESS_SECRET,
     validated.JWT_REFRESH_SECRET,
     validated.DEVICE_JWT_SECRET,
+    validated.PLATFORM_JWT_ACCESS_SECRET,
+    validated.PLATFORM_JWT_REFRESH_SECRET,
   ];
   if (secrets.some((secret) => secret.length < 32)) {
     throw new Error('JWT secrets must each contain at least 32 characters');
   }
   if (validated.AUTH_TOKEN_SECRET.length < 32) {
     throw new Error('AUTH_TOKEN_SECRET must contain at least 32 characters');
+  }
+  if (validated.PLATFORM_AUTH_TOKEN_SECRET.length < 32) {
+    throw new Error(
+      'PLATFORM_AUTH_TOKEN_SECRET must contain at least 32 characters',
+    );
+  }
+  let platformMfaKey: Buffer;
+  try {
+    platformMfaKey = Buffer.from(
+      validated.PLATFORM_MFA_ENCRYPTION_KEY,
+      'base64',
+    );
+  } catch {
+    throw new Error('PLATFORM_MFA_ENCRYPTION_KEY must be base64 encoded');
+  }
+  if (platformMfaKey.length !== 32) {
+    throw new Error(
+      'PLATFORM_MFA_ENCRYPTION_KEY must decode to exactly 32 bytes',
+    );
   }
   if (validated.NODE_ENV === 'production') {
     if (validated.EMAIL_PROVIDER !== 'resend') {

@@ -33,6 +33,7 @@ describe('JobsService recording recovery', () => {
       {} as never,
       {} as never,
       {} as never,
+      {} as never,
       config,
     );
     return { service, jobs, audit, saved };

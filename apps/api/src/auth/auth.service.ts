@@ -43,9 +43,14 @@ export class AuthService {
     const organization = await this.organizations.findOne({
       where: {
         slug: input.organizationSlug.toLowerCase(),
-        status: OrganizationStatus.Active,
       },
     });
+    if (organization?.status === OrganizationStatus.Suspended) {
+      throw new UnauthorizedException({
+        error: 'organization_suspended',
+        message: 'This organization is suspended',
+      });
+    }
     if (!organization) {
       throw new UnauthorizedException(
         'Email, password, or workspace is incorrect',

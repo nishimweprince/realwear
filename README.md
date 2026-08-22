@@ -1,8 +1,8 @@
-# FIELDLINE Virtual Consultation Platform — Phase 3 + Auth Management
+# FIELDLINE Virtual Consultation Platform — Phase 4 Platform Administration
 
-Phase 3 is a working headset and remote-control vertical slice: RealWear endpoints can be provisioned as separate device principals, report authoritative presence, ring and initiate consultations, join through LiveKit, and accept time-boxed camera instructions only after wearer approval. The platform now also includes the tenant invitation, password recovery/change, session-management, React Email, and Resend delivery vertical slice while preserving every Phase 1–3 workflow.
+Phase 4 adds the production-conscious platform-administration core while preserving the working Phase 1–3 tenant, consultation, asset, and RealWear workflows. Platform staff now use a separate MFA-protected principal and `/platform` console to provision organizations, govern suspension/reactivation/deletion, manage platform people and roles, inspect non-content operations, and review a separate append-only platform audit stream.
 
-The source specification is [consultation-platform-spec.md](./consultation-platform-spec.md). Phase 2’s runtime/security design is in [docs/phase-2-architecture.md](./docs/phase-2-architecture.md), and its two-pass visual design note is in [docs/phase-2-design-note.md](./docs/phase-2-design-note.md). Phase 3 is defined by [docs/phase-3-architecture.md](./docs/phase-3-architecture.md), [docs/phase-3-design-note.md](./docs/phase-3-design-note.md), and [docs/phase-3-implementation-prompt.md](./docs/phase-3-implementation-prompt.md). The current identity and invitation model is documented in [docs/person-first-consultation-architecture.md](./docs/person-first-consultation-architecture.md).
+The source specification is [consultation-platform-spec.md](./consultation-platform-spec.md). Phase 4 is defined by [docs/phase-4-architecture.md](./docs/phase-4-architecture.md), [docs/phase-4-design-note.md](./docs/phase-4-design-note.md), and [docs/phase-4-implementation-prompt.md](./docs/phase-4-implementation-prompt.md). Phase 2 and 3 runtime details remain in their corresponding files under `docs/`; the current tenant identity and invitation model is documented in [docs/person-first-consultation-architecture.md](./docs/person-first-consultation-architecture.md).
 
 ## Workspace
 
@@ -52,6 +52,7 @@ Prerequisites for the fast deterministic path: Node.js 22+, npm 11+, and Postgre
 - Control panel: `http://localhost:5173`
 - API: `http://localhost:3000/api/v1`
 - Swagger UI: `http://localhost:3000/api/docs`
+- Platform console: `http://localhost:5173/platform`
 - Liveness: `http://localhost:3000/api/v1/health/live`
 - Readiness: `http://localhost:3000/api/v1/health/ready`
 
@@ -72,6 +73,18 @@ Email:     admin@northstar.example
 Password:  ChangeMe123!
 ```
 
+### Bootstrap and sign in to the platform console
+
+Set `PLATFORM_OWNER_EMAIL`, `PLATFORM_OWNER_PASSWORD`, `PLATFORM_OWNER_FIRST_NAME`, and `PLATFORM_OWNER_LAST_NAME` in `.env`, then run the explicit idempotent bootstrap command:
+
+```bash
+npm run platform:bootstrap-owner -w @realwear/api
+```
+
+Open `http://localhost:5173/platform/login` and use those credentials. First sign-in requires authenticator-app enrollment: scan the QR code (or enter the text setup key), confirm one current six-digit code, and store the one-time recovery codes. Running bootstrap again verifies the same owner rather than creating another account. The command never prints the password, MFA secret, recovery codes, or a token.
+
+Additional platform users are invitation-only from **Platform people**. Organization creation is also platform-only: it atomically creates the organization, clones the starter tenant roles, and sends the first `OrgAdmin` invitation. The former public `POST /organizations` onboarding route is unavailable.
+
 ### Transactional email locally
 
 `EMAIL_PROVIDER=fake` is the default development and test boundary. It renders the backend-owned React Email component to HTML and plain text, persists safe delivery evidence, and captures the message in memory without making a network request. User creation is invitation-only: choose at least one role in **People**, then use the link captured by a test fixture or switch to Resend for an actual mailbox.
@@ -88,37 +101,49 @@ For real delivery, verify a sending domain in Resend, create an API key scoped t
 
 ## Environment variables
 
-| Variable                                                               | Used by    | Purpose                                                |
-| ---------------------------------------------------------------------- | ---------- | ------------------------------------------------------ |
-| `DATABASE_URL`, `REDIS_URL`                                            | API/worker | PostgreSQL authority and LiveKit/worker coordination   |
-| `JWT_ACCESS_SECRET`, `JWT_REFRESH_SECRET`                              | API        | Distinct secrets of at least 32 characters             |
-| `DEVICE_JWT_SECRET`                                                    | API        | Dedicated device-principal signing secret              |
-| `AUTH_TOKEN_SECRET`                                                    | API        | Dedicated HMAC secret for invitation/reset digests     |
-| `EMAIL_PROVIDER`, `RESEND_API_KEY`                                     | API        | Deterministic fake delivery or production Resend       |
-| `EMAIL_FROM`, `EMAIL_REPLY_TO`                                         | API        | Verified sender and optional support reply address     |
-| `APP_PUBLIC_URL`                                                       | API        | Trusted base for fragment-based email action links     |
-| `USER_INVITATION_TTL_SECONDS`, `PASSWORD_RESET_TTL_SECONDS`            | API        | 72-hour invitation and 30-minute recovery defaults     |
-| `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET` | API/worker | Sole durable asset provider and signing credentials    |
-| `MEDIA_PROVIDER`                                                       | API        | `fake` for deterministic development/test or `livekit` |
-| `LIVEKIT_API_URL`, `LIVEKIT_WS_URL`                                    | API        | Internal server API and public browser signaling URLs  |
-| `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET`                                | API/Egress | Room API, token, and default webhook signing pair      |
-| `LIVEKIT_WEBHOOK_KEY`, `LIVEKIT_WEBHOOK_SECRET`                        | API        | Optional dedicated webhook verification pair           |
-| `LIVEKIT_TOKEN_TTL_SECONDS`, `CALL_INVITATION_TTL_SECONDS`             | API        | Short-lived room grant and invitation lifetimes        |
-| `DEVICE_PROVISIONING_CODE_TTL_SECONDS`, `DEVICE_ACCESS_TTL_SECONDS`    | API        | One-time pairing and device access-token lifetimes     |
-| `DEVICE_HEARTBEAT_INTERVAL_SECONDS`, `DEVICE_OFFLINE_AFTER_SECONDS`    | API/worker | Gateway heartbeat cadence and presence staleness       |
-| `CONTROL_GRANT_TTL_SECONDS`                                            | API/worker | Wearer-granted camera custody lifetime                 |
-| `SCREENSHOT_MAX_BYTES`                                                 | API        | Maximum verified screenshot upload response size       |
-| `RECORDING_STAGING_DIR`, `RECORDING_EGRESS_MOUNT_PATH`                 | Worker/API | Derived worker path and Egress-visible mount path      |
-| `RECORDING_UPLOAD_CHUNK_BYTES`, `RECORDING_MAX_ATTEMPTS`               | Worker     | Chunked Cloudinary upload and retry policy             |
-| `WORKER_POLL_INTERVAL_MS`, `RETENTION_INTERVAL_MS`                     | Worker     | Durable job and retention sweep cadence                |
-| `VITE_API_URL`                                                         | Web build  | Non-secret API base URL only                           |
-| `VITE_MEDIA_PROVIDER`                                                  | Web build  | Fake preflight simulation or real browser devices      |
+| Variable                                                                | Used by    | Purpose                                                |
+| ----------------------------------------------------------------------- | ---------- | ------------------------------------------------------ |
+| `DATABASE_URL`, `REDIS_URL`                                             | API/worker | PostgreSQL authority and LiveKit/worker coordination   |
+| `JWT_ACCESS_SECRET`, `JWT_REFRESH_SECRET`                               | API        | Distinct secrets of at least 32 characters             |
+| `DEVICE_JWT_SECRET`                                                     | API        | Dedicated device-principal signing secret              |
+| `AUTH_TOKEN_SECRET`                                                     | API        | Dedicated HMAC secret for invitation/reset digests     |
+| `PLATFORM_JWT_ACCESS_SECRET`, `PLATFORM_JWT_REFRESH_SECRET`             | API        | Independent platform access/refresh signing secrets    |
+| `PLATFORM_JWT_ACCESS_TTL`, `PLATFORM_JWT_REFRESH_TTL`                   | API        | Platform token lifetimes; defaults `5m` and `24h`      |
+| `PLATFORM_AUTH_TOKEN_SECRET`                                            | API        | HMAC secret for platform invitation token digests      |
+| `PLATFORM_MFA_ENCRYPTION_KEY`                                           | API        | Base64-encoded 32-byte key for TOTP secret encryption  |
+| `PLATFORM_MFA_CHALLENGE_TTL_SECONDS`, `PLATFORM_INVITATION_TTL_SECONDS` | API        | MFA challenge and platform invitation lifetimes        |
+| `PLATFORM_OWNER_EMAIL`, `PLATFORM_OWNER_PASSWORD`                       | Bootstrap  | Explicit first-owner bootstrap credentials             |
+| `PLATFORM_OWNER_FIRST_NAME`, `PLATFORM_OWNER_LAST_NAME`                 | Bootstrap  | First-owner display name                               |
+| `ORGANIZATION_PURGE_GRACE_DAYS`                                         | API/worker | Delay between deletion scheduling and tenant purge     |
+| `EMAIL_PROVIDER`, `RESEND_API_KEY`                                      | API        | Deterministic fake delivery or production Resend       |
+| `EMAIL_FROM`, `EMAIL_REPLY_TO`                                          | API        | Verified sender and optional support reply address     |
+| `APP_PUBLIC_URL`                                                        | API        | Trusted base for fragment-based email action links     |
+| `USER_INVITATION_TTL_SECONDS`, `PASSWORD_RESET_TTL_SECONDS`             | API        | 72-hour invitation and 30-minute recovery defaults     |
+| `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET`  | API/worker | Sole durable asset provider and signing credentials    |
+| `MEDIA_PROVIDER`                                                        | API        | `fake` for deterministic development/test or `livekit` |
+| `LIVEKIT_API_URL`, `LIVEKIT_WS_URL`                                     | API        | Internal server API and public browser signaling URLs  |
+| `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET`                                 | API/Egress | Room API, token, and default webhook signing pair      |
+| `LIVEKIT_WEBHOOK_KEY`, `LIVEKIT_WEBHOOK_SECRET`                         | API        | Optional dedicated webhook verification pair           |
+| `LIVEKIT_TOKEN_TTL_SECONDS`, `CALL_INVITATION_TTL_SECONDS`              | API        | Short-lived room grant and invitation lifetimes        |
+| `DEVICE_PROVISIONING_CODE_TTL_SECONDS`, `DEVICE_ACCESS_TTL_SECONDS`     | API        | One-time pairing and device access-token lifetimes     |
+| `DEVICE_HEARTBEAT_INTERVAL_SECONDS`, `DEVICE_OFFLINE_AFTER_SECONDS`     | API/worker | Gateway heartbeat cadence and presence staleness       |
+| `CONTROL_GRANT_TTL_SECONDS`                                             | API/worker | Wearer-granted camera custody lifetime                 |
+| `SCREENSHOT_MAX_BYTES`                                                  | API        | Maximum verified screenshot upload response size       |
+| `RECORDING_STAGING_DIR`, `RECORDING_EGRESS_MOUNT_PATH`                  | Worker/API | Derived worker path and Egress-visible mount path      |
+| `RECORDING_UPLOAD_CHUNK_BYTES`, `RECORDING_MAX_ATTEMPTS`                | Worker     | Chunked Cloudinary upload and retry policy             |
+| `WORKER_POLL_INTERVAL_MS`, `RETENTION_INTERVAL_MS`                      | Worker     | Durable job and retention sweep cadence                |
+| `VITE_API_URL`                                                          | Web build  | Non-secret API base URL only                           |
+| `VITE_MEDIA_PROVIDER`                                                   | Web build  | Fake preflight simulation or real browser devices      |
 
 Cloudinary may be absent only in development/test when capture is not used; production requires the complete provider configuration and Redis. LiveKit fields are required whenever its adapter is selected. Never put Cloudinary/JWT/LiveKit secrets, database credentials, or `CLOUDINARY_URL` in a `VITE_*` variable.
 
 ## Architecture and security boundaries
 
 Every user belongs to one organization. The access token resolves a request-scoped `TenantContext`; all tenant-owned repository operations include `organizationId`, while the global permissions guard enforces `@RequirePermissions()` metadata. Frontend `<Can>` checks improve the interface but are never treated as authorization.
+
+A platform user is not a tenant user with an elevated flag. Platform entities have no `organizationId` and use independent credentials, access/refresh secrets, `aud: platform`, refresh sessions, permission tables, guards, MFA state, audit records, Axios client, Zustand store, cookie, and route shell. Tenant and device tokens are rejected by platform routes, and platform tokens are rejected by tenant and device routes. With no support-session mechanism in this phase, a platform user has no API path to tenant contacts, users, devices, calls, participants, assets, recordings, screenshots, media, or tenant audit.
+
+Organization suspension is enforced at tenant login and refresh, on every authenticated tenant request, at device authentication/gateway access, call and media-token creation, and asset access. Suspension preserves data and provider assets but revokes refresh/device credentials and disconnects active device/media work. Deletion is a soft-delete plus grace-window schedule; the worker ends rooms, verifies provider deletion by immutable asset ID, then removes tenant rows in a retryable, idempotent order. Platform audit records survive tenant purge.
 
 Passwords use Argon2 with a shared 12–128 character policy. Access JWTs are short lived, while refresh tokens are held in HTTP-only cookies and rotate on use. Refresh sessions belong to a family; replaying a rotated token revokes that family. A credential version is checked against the user row on every authenticated request, so password reset/change, disable/delete, and sign-out-everywhere invalidate existing access JWTs immediately. Mutations, sign-ins, invitation/recovery events, role changes, and asset access create append-only audit rows. Normal tenant resources are soft deleted.
 
@@ -147,12 +172,13 @@ LiveKit webhooks—not browser claims—drive participant sessions and call acti
 | `npm run db:schema:log`                                | Preview SQL needed to align PostgreSQL with the entities            |
 | `npm run db:schema:sync`                               | Explicitly align PostgreSQL with the entities                       |
 | `npm run db:seed`                                      | Create the demo tenant and operational records                      |
+| `npm run platform:bootstrap-owner -w @realwear/api`    | Idempotently create or verify the initial platform owner            |
 | `npm run backfill:contact-user-links -w @realwear/api` | Preview safe contact/user identity links                            |
 | `npm run email:dev -w @realwear/api`                   | Preview backend React Email templates locally                       |
 
-The API integration suite uses `consultation_test` by default and drops/recreates that database schema. The Playwright suite expects the seeded development database and reuses running API/web servers; otherwise its configuration starts them.
+The API integration and Playwright suites use the disposable `consultation_test` database by default. API integration drops/recreates its schema; Playwright explicitly synchronizes and seeds that test database before starting its own API/web servers. Override with `PLAYWRIGHT_DATABASE_URL` only when it names another database you own and are willing to mutate.
 
-This repository deliberately uses no database migrations. TypeORM entity metadata is the schema source of truth. For shared deployment, review `npm run db:schema:log` against an owned non-production/staging database, then run the explicitly approved `npm run db:schema:sync`. Never point schema synchronization at a database whose ownership or backup state is uncertain.
+This repository deliberately uses no database migrations. TypeORM entity metadata is the schema source of truth. For a shared deployment: stop API/worker writers, take and verify a `pg_dump` backup, point `DATABASE_URL` at an owned non-production clone and review `npm run db:schema:log`, explicitly approve and run `npm run db:schema:sync` once against the intended database, verify the resulting schema, then start the API and worker. Production runtime synchronization remains disabled; Compose starts `node dist/main` and never performs schema sync automatically. Never synchronize a database whose ownership or backup state is uncertain.
 
 ## Authentication workflows
 
@@ -184,13 +210,18 @@ Invitation resend and revoke are permission-checked tenant endpoints. Failed ema
 - LiveKit Egress recording jobs, chunked Cloudinary ingestion, backoff, and retention deletion
 - Responsive pre-join/live room, persistent evidence rail, and protected asset gallery/playback
 - Filterable audit viewer and health endpoints
+- Separate MFA-protected platform identity, invitation, refresh-session, RBAC, and append-only audit models
+- `/platform` console for overview, organization lifecycle, platform people/roles, operations, and platform audit
+- Platform-only atomic organization provisioning with the first `OrgAdmin` invitation and no public onboarding route
+- Centrally enforced tenant suspension/reactivation plus soft deletion and resumable provider-aware purge
 - Consistent validation/error envelopes, structured redacted logging, and Swagger
 - Responsive shell, mobile navigation, keyboard focus, semantic states, cached mutations, and permission-aware actions
 
 ## Assumptions and boundaries
 
 - A user belongs to exactly one organization.
-- Organization onboarding is public in the prototype so a first admin can be created; place an operator-controlled provisioning boundary around it before production use.
+- Organization onboarding is exclusively platform-controlled; there is no self-service organization creation route.
+- Every onboarded organization receives the same capabilities. Billing, plans, quotas, differentiated access, payment providers, support sessions, impersonation, and cross-tenant access are not implemented in Phase 4.
 - The fake email provider does not deliver to an inbox; production requires Resend configuration and a verified sending domain.
 - Starter roles are cloned into each organization from the fixed permission catalog.
 - User invitations are in-app and same-organization only. Device rings use the authenticated gateway; email and public join links are not connected.
@@ -200,4 +231,4 @@ Invitation resend and revoke are permission-checked tenant endpoints. Failed ema
 
 ## Visual QA
 
-Final captures are under `screenshots/`. The browser suite covers the established administration flow plus a two-context fake-media consultation lifecycle; the optional real-LiveKit smoke remains separate because it requires Docker, network ports, media devices, and Cloudinary credentials.
+Final captures are under `screenshots/`. The browser suite covers the established tenant administration and fake-media workflows plus platform MFA login, organization provisioning, suspension/reactivation, platform-user invitation, and typed destructive confirmation on desktop and mobile. The real LiveKit/Cloudinary purge smoke remains a deployment check because it requires Docker, network ports, media devices, and provider credentials.

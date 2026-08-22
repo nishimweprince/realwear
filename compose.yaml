@@ -95,10 +95,7 @@ services:
       LIVEKIT_API_SECRET: p2-local-livekit-secret-4d8ea089126c9dfb7c944bce5f498bc7
       RECORDING_STAGING_DIR: /var/lib/consultation-recordings
       RECORDING_EGRESS_MOUNT_PATH: /recordings
-    command:
-      - sh
-      - -c
-      - node ../../node_modules/typeorm/cli.js schema:sync -d dist/database/data-source.js && node dist/main
+    command: ["node", "dist/main"]
     depends_on:
       postgres:
         condition: service_healthy

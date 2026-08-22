@@ -3,14 +3,33 @@ export enum OrganizationStatus {
   Suspended = 'suspended',
 }
 
+export enum OrganizationPurgeStatus {
+  None = 'none',
+  Scheduled = 'scheduled',
+  Processing = 'processing',
+  Failed = 'failed',
+}
+
 export enum UserStatus {
   Invited = 'invited',
   Active = 'active',
   Disabled = 'disabled',
 }
 
+export enum PlatformUserStatus {
+  Invited = 'invited',
+  Active = 'active',
+  Disabled = 'disabled',
+}
+
+export enum PlatformMfaChallengePurpose {
+  Login = 'login',
+  Enroll = 'enroll',
+}
+
 export enum EmailDeliveryType {
   UserInvitation = 'user_invitation',
+  PlatformInvitation = 'platform_invitation',
   PasswordReset = 'password_reset',
   PasswordChanged = 'password_changed',
 }

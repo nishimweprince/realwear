@@ -31,6 +31,7 @@ async function bootstrapWorker() {
       await jobs.processDueRecordingJobs();
       await jobs.sweepStuckRecordingJobs();
       await jobs.processDevicePresence();
+      await jobs.processOrganizationPurges();
       if (Date.now() >= nextRetentionAt) {
         await jobs.processRetention();
         nextRetentionAt = Date.now() + retentionInterval;

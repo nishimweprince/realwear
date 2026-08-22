@@ -29,6 +29,7 @@ import {
 } from '../database/entities';
 import { ControlGrantsService } from '../calls/control-grants.service';
 import { MEDIA_PROVIDER, type MediaProvider } from '../media/media-provider';
+import { PlatformPurgeService } from '../platform/platform-purge.service';
 
 @Injectable()
 export class JobsService {
@@ -54,6 +55,7 @@ export class JobsService {
     @InjectRepository(DeviceCredential)
     private readonly deviceCredentials: Repository<DeviceCredential>,
     private readonly controls: ControlGrantsService,
+    private readonly platformPurges: PlatformPurgeService,
     config: ConfigService,
   ) {
     this.stagingDirectory = resolve(
@@ -69,6 +71,10 @@ export class JobsService {
     this.maxAttempts = config.get<number>('RECORDING_MAX_ATTEMPTS', 8);
     this.deviceOfflineAfterMs =
       config.get<number>('DEVICE_OFFLINE_AFTER_SECONDS', 90) * 1000;
+  }
+
+  processOrganizationPurges(now = new Date()) {
+    return this.platformPurges.processDue(now);
   }
 
   async processDevicePresence(now = new Date()) {

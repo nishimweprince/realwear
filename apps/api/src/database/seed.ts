@@ -17,6 +17,8 @@ import {
   ParticipantRole,
   ParticipantType,
   Permission,
+  PlatformPermission,
+  PlatformRole,
   RecordingMode,
   Role,
   User,
@@ -27,10 +29,46 @@ import {
   PERMISSION_CATALOG,
   STARTER_ROLE_PERMISSIONS,
 } from '../rbac/permission-catalog';
+import {
+  describePlatformPermission,
+  PLATFORM_PERMISSION_CATALOG,
+  PLATFORM_STARTER_ROLE_PERMISSIONS,
+} from '../platform/platform-permission-catalog';
 
 async function seed() {
   await dataSource.initialize();
   await dataSource.transaction(async (manager) => {
+    const platformPermissions = manager.getRepository(PlatformPermission);
+    await platformPermissions.upsert(
+      PLATFORM_PERMISSION_CATALOG.map(describePlatformPermission),
+      ['key'],
+    );
+    const platformPermissionList = await platformPermissions.find();
+    const platformByKey = new Map(
+      platformPermissionList.map((permission) => [permission.key, permission]),
+    );
+    const platformRoles = manager.getRepository(PlatformRole);
+    for (const [name, keys] of Object.entries(
+      PLATFORM_STARTER_ROLE_PERMISSIONS,
+    )) {
+      let role = await platformRoles.findOne({
+        where: { name, isSystem: true },
+        relations: { permissions: true },
+      });
+      role ??= platformRoles.create({
+        name,
+        description:
+          name === 'PlatformOwner'
+            ? 'Full platform administration'
+            : name === 'PlatformOperator'
+              ? 'Organization lifecycle operations without destructive purge'
+              : 'Read-only platform audit and operations visibility',
+        isSystem: true,
+        permissions: [],
+      });
+      role.permissions = keys.map((key) => platformByKey.get(key)!);
+      await platformRoles.save(role);
+    }
     const organizations = manager.getRepository(Organization);
     const existing = await organizations.findOne({
       where: { slug: 'northstar' },

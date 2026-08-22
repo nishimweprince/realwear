@@ -10,6 +10,13 @@ const base = {
   JWT_REFRESH_SECRET: 'refresh-secret-with-more-than-32-characters',
   DEVICE_JWT_SECRET: 'device-secret-with-more-than-32-characters',
   AUTH_TOKEN_SECRET: 'auth-token-secret-with-more-than-32-characters',
+  PLATFORM_JWT_ACCESS_SECRET:
+    'platform-access-secret-with-more-than-32-characters',
+  PLATFORM_JWT_REFRESH_SECRET:
+    'platform-refresh-secret-with-more-than-32-characters',
+  PLATFORM_AUTH_TOKEN_SECRET:
+    'platform-token-secret-with-more-than-32-characters',
+  PLATFORM_MFA_ENCRYPTION_KEY: 'MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=',
 };
 
 describe('validateEnvironment', () => {

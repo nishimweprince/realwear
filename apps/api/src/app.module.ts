@@ -26,6 +26,9 @@ import { OrganizationsModule } from './organizations/organizations.module';
 import { PermissionsGuard } from './rbac/permissions.guard';
 import { RbacModule } from './rbac/rbac.module';
 import { UsersModule } from './users/users.module';
+import { PlatformModule } from './platform/platform.module';
+import { PlatformAuthGuard } from './platform/platform-auth.guard';
+import { PlatformPermissionsGuard } from './platform/platform-permissions.guard';
 
 @Module({
   imports: [
@@ -72,12 +75,15 @@ import { UsersModule } from './users/users.module';
     AssetsModule,
     JobsModule,
     HealthModule,
+    PlatformModule,
   ],
   providers: [
     { provide: APP_GUARD, useClass: ThrottlerGuard },
     { provide: APP_GUARD, useClass: JwtAuthGuard },
     { provide: APP_GUARD, useClass: DeviceAuthGuard },
+    { provide: APP_GUARD, useClass: PlatformAuthGuard },
     { provide: APP_GUARD, useClass: PermissionsGuard },
+    { provide: APP_GUARD, useClass: PlatformPermissionsGuard },
     { provide: APP_INTERCEPTOR, useClass: AuditInterceptor },
   ],
 })

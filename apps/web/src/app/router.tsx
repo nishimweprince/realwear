@@ -2,6 +2,10 @@
 import { lazy } from "react";
 import { Navigate, createBrowserRouter } from "react-router-dom";
 import { PermissionRoute, ProtectedLayout } from "./route-guards";
+import {
+  PlatformPermissionRoute,
+  PlatformProtectedLayout,
+} from "../platform/platform-route-guards";
 
 const LoginPage = lazy(() =>
   import("../features/auth/login-page").then((module) => ({
@@ -98,8 +102,147 @@ const SettingsPage = lazy(() =>
     default: module.SettingsPage,
   })),
 );
+const PlatformLoginPage = lazy(() =>
+  import("../platform/auth/platform-login-page").then((module) => ({
+    default: module.PlatformLoginPage,
+  })),
+);
+const PlatformAcceptInvitationPage = lazy(() =>
+  import("../platform/auth/platform-accept-invitation-page").then((module) => ({
+    default: module.PlatformAcceptInvitationPage,
+  })),
+);
+const PlatformOverviewPage = lazy(() =>
+  import("../platform/pages/platform-overview-page").then((module) => ({
+    default: module.PlatformOverviewPage,
+  })),
+);
+const PlatformTenantsPage = lazy(() =>
+  import("../platform/pages/platform-tenants-page").then((module) => ({
+    default: module.PlatformTenantsPage,
+  })),
+);
+const PlatformTenantCreatePage = lazy(() =>
+  import("../platform/pages/platform-tenant-create-page").then((module) => ({
+    default: module.PlatformTenantCreatePage,
+  })),
+);
+const PlatformTenantDetailPage = lazy(() =>
+  import("../platform/pages/platform-tenant-detail-page").then((module) => ({
+    default: module.PlatformTenantDetailPage,
+  })),
+);
+const PlatformUsersPage = lazy(() =>
+  import("../platform/pages/platform-users-page").then((module) => ({
+    default: module.PlatformUsersPage,
+  })),
+);
+const PlatformRolesPage = lazy(() =>
+  import("../platform/pages/platform-roles-page").then((module) => ({
+    default: module.PlatformRolesPage,
+  })),
+);
+const PlatformOperationsPage = lazy(() =>
+  import("../platform/pages/platform-operations-page").then((module) => ({
+    default: module.PlatformOperationsPage,
+  })),
+);
+const PlatformAuditPage = lazy(() =>
+  import("../platform/pages/platform-audit-page").then((module) => ({
+    default: module.PlatformAuditPage,
+  })),
+);
+const PlatformAuditDetailPage = lazy(() =>
+  import("../platform/pages/platform-audit-detail-page").then((module) => ({
+    default: module.PlatformAuditDetailPage,
+  })),
+);
 
 export const router = createBrowserRouter([
+  { path: "/platform/login", element: <PlatformLoginPage /> },
+  {
+    path: "/platform/accept-invitation",
+    element: <PlatformAcceptInvitationPage />,
+  },
+  {
+    path: "/platform",
+    element: <PlatformProtectedLayout />,
+    children: [
+      {
+        index: true,
+        element: (
+          <PlatformPermissionRoute permission="platform.metrics.read">
+            <PlatformOverviewPage />
+          </PlatformPermissionRoute>
+        ),
+      },
+      {
+        path: "organizations",
+        element: (
+          <PlatformPermissionRoute permission="tenant.read">
+            <PlatformTenantsPage />
+          </PlatformPermissionRoute>
+        ),
+      },
+      {
+        path: "organizations/new",
+        element: (
+          <PlatformPermissionRoute permission="tenant.create">
+            <PlatformTenantCreatePage />
+          </PlatformPermissionRoute>
+        ),
+      },
+      {
+        path: "organizations/:id",
+        element: (
+          <PlatformPermissionRoute permission="tenant.read">
+            <PlatformTenantDetailPage />
+          </PlatformPermissionRoute>
+        ),
+      },
+      {
+        path: "users",
+        element: (
+          <PlatformPermissionRoute permission="platform.user.manage">
+            <PlatformUsersPage />
+          </PlatformPermissionRoute>
+        ),
+      },
+      {
+        path: "roles",
+        element: (
+          <PlatformPermissionRoute permission="platform.user.manage">
+            <PlatformRolesPage />
+          </PlatformPermissionRoute>
+        ),
+      },
+      {
+        path: "operations",
+        element: (
+          <PlatformPermissionRoute permission="platform.metrics.read">
+            <PlatformOperationsPage />
+          </PlatformPermissionRoute>
+        ),
+      },
+      {
+        path: "audit",
+        element: (
+          <PlatformPermissionRoute permission="platform.audit.read">
+            <PlatformAuditPage />
+          </PlatformPermissionRoute>
+        ),
+      },
+      {
+        path: "audit/:id",
+        element: (
+          <PlatformPermissionRoute permission="platform.audit.read">
+            <PlatformAuditDetailPage />
+          </PlatformPermissionRoute>
+        ),
+      },
+      { path: "*", element: <Navigate to="/platform" replace /> },
+    ],
+  },
   { path: "/login", element: <LoginPage /> },
   { path: "/forgot-password", element: <ForgotPasswordPage /> },
   { path: "/reset-password", element: <ResetPasswordPage /> },

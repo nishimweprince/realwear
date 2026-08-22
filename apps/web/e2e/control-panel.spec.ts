@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { createHmac } from "node:crypto";
 import { Client } from "pg";
+import * as OTPAuth from "otpauth";
 
 async function signIn(
   page: Page,
@@ -606,6 +607,123 @@ test("auth management pages stay readable at desktop and mobile widths", async (
   }
 });
 
+test("platform owner completes MFA and governs an organization lifecycle", async ({
+  page,
+}) => {
+  test.setTimeout(90_000);
+  await resetPlatformOwnerMfa();
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/platform/login");
+  await page.getByLabel("Platform email").fill("owner@fieldline.test");
+  await page
+    .getByLabel("Password", { exact: true })
+    .fill("PlatformOwnerPassword123!");
+  await page.getByRole("button", { name: "Continue" }).click();
+  await expect(
+    page.getByRole("heading", { name: "Protect this operator account" }),
+  ).toBeVisible();
+  const setupKey = (await page.locator("code").textContent())!.trim();
+  await page.screenshot({
+    path: "../../screenshots/phase-4-platform-mfa-desktop.png",
+    fullPage: true,
+    mask: [page.getByTestId("platform-mfa-qr"), page.locator("code")],
+    maskColor: "#e8e1da",
+  });
+  const totp = new OTPAuth.TOTP({
+    issuer: "FIELDLINE Platform",
+    label: "owner@fieldline.test",
+    algorithm: "SHA1",
+    digits: 6,
+    period: 30,
+    secret: OTPAuth.Secret.fromBase32(setupKey),
+  });
+  await page.getByLabel("Six-digit authenticator code").fill(totp.generate());
+  await page.getByRole("button", { name: "Confirm and continue" }).click();
+  await expect(
+    page.getByRole("heading", { name: "Store these recovery codes" }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "I stored them safely" }).click();
+  await expect(
+    page.getByRole("heading", { name: "Operator overview" }),
+  ).toBeVisible();
+  await expect(page.getByText("Active organizations")).toBeVisible();
+  await expect(page.getByText("Recording ingestion")).toBeVisible();
+  await page.screenshot({
+    path: "../../screenshots/phase-4-platform-overview-desktop.png",
+    fullPage: true,
+  });
+
+  const suffix = Date.now().toString().slice(-8);
+  const organizationName = `Platform Browser ${suffix}`;
+  const organizationSlug = `platform-browser-${suffix}`;
+  await page.getByRole("link", { name: "Organizations" }).click();
+  await page.getByRole("link", { name: "Provision organization" }).click();
+  await page.getByLabel("Organization name").fill(organizationName);
+  await page.getByLabel("Workspace slug").fill(organizationSlug);
+  await page.getByLabel("Admin first name").fill("Browser");
+  await page.getByLabel("Admin last name").fill("Administrator");
+  await page
+    .getByLabel("Admin email")
+    .fill(`admin-${suffix}@platform-browser.test`);
+  await page
+    .getByRole("button", { name: "Provision and invite admin" })
+    .click();
+  await expect(
+    page.getByRole("heading", { name: organizationName }),
+  ).toBeVisible();
+
+  await page.getByRole("button", { name: "Suspend organization" }).click();
+  const suspension = page.getByRole("alertdialog");
+  await expect(suspension).toBeVisible();
+  await suspension.getByRole("button", { name: "Suspend access" }).click();
+  await expect(
+    page.getByText("suspended", { exact: true }).first(),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Reactivate organization" }).click();
+  await expect(page.getByText("active", { exact: true }).first()).toBeVisible();
+
+  await page.getByRole("link", { name: "Platform people" }).click();
+  await page.getByRole("button", { name: "Invite platform person" }).click();
+  await page.getByLabel("First name").fill("Review");
+  await page.getByLabel("Last name").fill("Auditor");
+  await page.getByLabel("Email").fill(`auditor-${suffix}@fieldline.test`);
+  await page.getByRole("checkbox", { name: /PlatformAuditor/ }).check();
+  await page.getByRole("button", { name: "Send invitation" }).click();
+  await expect(
+    page.getByText(`auditor-${suffix}@fieldline.test`, { exact: true }),
+  ).toBeVisible();
+
+  await page.getByRole("link", { name: "Organizations" }).click();
+  await page.getByRole("link", { name: organizationName, exact: true }).click();
+  await page.getByLabel("Type the workspace slug").fill(organizationSlug);
+  await page.getByLabel("Type DELETE").fill("DELETE");
+  await page.getByRole("button", { name: "Schedule deletion" }).click();
+  await expect(
+    page.getByText("Deletion pending", { exact: true }),
+  ).toBeVisible();
+  await page.screenshot({
+    path: "../../screenshots/phase-4-platform-lifecycle-desktop.png",
+    fullPage: true,
+  });
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= window.innerWidth,
+    ),
+  ).toBe(true);
+  await page.screenshot({
+    path: "../../screenshots/phase-4-platform-lifecycle-mobile.png",
+    fullPage: true,
+  });
+  await page.getByRole("button", { name: "Open platform navigation" }).click();
+  await page.getByRole("link", { name: "Operations" }).click();
+  await expect(
+    page.getByRole("heading", { name: "Operations and health" }),
+  ).toBeVisible();
+  await expect(page.getByRole("dialog")).not.toBeVisible();
+});
+
 async function replaceActionDigest(
   table: "user_invitations" | "password_reset_tokens",
   userId: string,
@@ -620,7 +738,7 @@ async function replaceActionDigest(
   const database = new Client({
     connectionString:
       process.env.DATABASE_URL ??
-      "postgresql://consultation:consultation@127.0.0.1:5432/consultation",
+      "postgresql://consultation:consultation@127.0.0.1:5432/consultation_test",
   });
   await database.connect();
   try {
@@ -629,6 +747,46 @@ async function replaceActionDigest(
       [digest, userId],
     );
     return result.rowCount ?? 0;
+  } finally {
+    await database.end();
+  }
+}
+
+async function resetPlatformOwnerMfa() {
+  const database = new Client({
+    connectionString:
+      process.env.DATABASE_URL ??
+      "postgresql://consultation:consultation@127.0.0.1:5432/consultation_test",
+  });
+  await database.connect();
+  try {
+    await database.query("BEGIN");
+    const owner = await database.query<{ id: string }>(
+      'SELECT "id" FROM "platform_users" WHERE "email" = $1',
+      ["owner@fieldline.test"],
+    );
+    const ownerId = owner.rows[0]?.id;
+    if (!ownerId) throw new Error("Playwright platform owner is missing");
+    await database.query(
+      'DELETE FROM "platform_mfa_recovery_codes" WHERE "userId" = $1',
+      [ownerId],
+    );
+    await database.query(
+      'DELETE FROM "platform_mfa_challenges" WHERE "userId" = $1',
+      [ownerId],
+    );
+    await database.query(
+      'DELETE FROM "platform_refresh_sessions" WHERE "userId" = $1',
+      [ownerId],
+    );
+    await database.query(
+      'UPDATE "platform_users" SET "status" = $2, "mfaSecretEncrypted" = NULL, "mfaEnrolledAt" = NULL, "lastTotpStep" = NULL, "credentialVersion" = "credentialVersion" + 1 WHERE "id" = $1',
+      [ownerId, "invited"],
+    );
+    await database.query("COMMIT");
+  } catch (error) {
+    await database.query("ROLLBACK");
+    throw error;
   } finally {
     await database.end();
   }

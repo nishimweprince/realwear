@@ -17,12 +17,15 @@ function restoreSession() {
 }
 
 export function AuthProvider({ children }: { children: ReactNode }) {
-  const [initializing, setInitializing] = useState(true);
+  const [initializing, setInitializing] = useState(
+    !window.location.pathname.startsWith("/platform"),
+  );
   const user = useSessionStore((state) => state.user);
   const setSession = useSessionStore((state) => state.setSession);
   const clearSession = useSessionStore((state) => state.clearSession);
 
   useEffect(() => {
+    if (window.location.pathname.startsWith("/platform")) return;
     let current = true;
     restoreSession()
       .then((data) => {

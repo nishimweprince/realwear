@@ -6,14 +6,21 @@ import { join } from 'node:path';
 import request from 'supertest';
 import { DataSource } from 'typeorm';
 import { WebSocket, type ClientOptions, type RawData } from 'ws';
+import * as OTPAuth from 'otpauth';
 import { AppModule } from '../src/app.module';
+import { AuthService } from '../src/auth/auth.service';
 import { ASSET_PROVIDER } from '../src/assets/asset-provider';
 import { FakeAssetProvider } from '../src/assets/fake-asset.provider';
 import { configureApp } from '../src/configure-app';
 import { FakeEmailProvider } from '../src/email/fake-email.provider';
 import {
+  AssetResourceType,
   AssetStatus,
+  AssetType,
   AuditLog,
+  Call,
+  CallMode,
+  CallStatus,
   CallInvitation,
   CallInvitee,
   CallAsset,
@@ -23,11 +30,15 @@ import {
   DeviceStatus,
   EmailDelivery,
   Organization,
+  OrganizationPurgeStatus,
+  PlatformAuditLog,
+  RecordingMode,
   RecordingJob,
   RecordingJobStatus,
 } from '../src/database/entities';
 import { JobsService } from '../src/jobs/jobs.service';
 import { DeviceGatewayService } from '../src/device-gateway/device-gateway.service';
+import { PlatformUsersService } from '../src/platform/platform-users.service';
 
 interface Session {
   id: string;
@@ -40,9 +51,13 @@ describe('Consultation platform vertical slice (e2e)', () => {
   let northstar: Session;
   let summit: Session;
   let operator: Session;
+  let platformOwner: Session;
   let phase2CallId: string;
   let jobs: JobsService;
   let fakeEmail: FakeEmailProvider;
+  let fakeAsset: FakeAssetProvider;
+  let platformSetupKey = '';
+  let platformRecoveryCodes: string[] = [];
 
   const admin = {
     adminFirstName: 'Test',
@@ -51,11 +66,12 @@ describe('Consultation platform vertical slice (e2e)', () => {
   };
 
   beforeAll(async () => {
+    fakeAsset = new FakeAssetProvider();
     const module = await Test.createTestingModule({
       imports: [AppModule],
     })
       .overrideProvider(ASSET_PROVIDER)
-      .useValue(new FakeAssetProvider())
+      .useValue(fakeAsset)
       .compile();
     app = module.createNestApplication({ rawBody: true });
     configureApp(app, { swagger: false });
@@ -69,6 +85,9 @@ describe('Consultation platform vertical slice (e2e)', () => {
     await app
       .get(DeviceGatewayService)
       .attach(app.getHttpServer() as import('node:http').Server);
+
+    await app.get(PlatformUsersService).bootstrapOwner();
+    platformOwner = await platformLoginAndEnroll();
 
     await onboard('Northstar Test', 'northstar-test', 'admin@northstar.test');
     await onboard('Summit Test', 'summit-test', 'admin@summit.test');
@@ -103,6 +122,22 @@ describe('Consultation platform vertical slice (e2e)', () => {
     // before Nest tears down the shared TypeORM connection.
     await new Promise((resolve) => setTimeout(resolve, 50));
     await app.close();
+  });
+
+  it('keeps platform and tenant audiences separate and removes public onboarding', async () => {
+    await request(app.getHttpServer())
+      .post('/api/v1/organizations')
+      .send({
+        name: 'Public tenant',
+        slug: 'public-tenant',
+        adminEmail: 'admin@public.test',
+        ...admin,
+      })
+      .expect(404);
+    await platformAuthenticated(platformOwner)
+      .get('/api/v1/auth/me')
+      .expect(401);
+    await authenticated(northstar).get('/api/v1/platform/tenants').expect(401);
   });
 
   it('rotates refresh sessions and rejects replay of an old token', async () => {
@@ -1863,6 +1898,377 @@ describe('Consultation platform vertical slice (e2e)', () => {
     expect(contexts).not.toMatch(/\$argon2/i);
   });
 
+  it('enforces platform MFA replay resistance and recovery', async () => {
+    const ownerEmail = process.env.PLATFORM_OWNER_EMAIL!;
+    const ownerPassword = process.env.PLATFORM_OWNER_PASSWORD!;
+    const totp = new OTPAuth.TOTP({
+      issuer: 'FIELDLINE Platform',
+      label: ownerEmail,
+      algorithm: 'SHA1',
+      digits: 6,
+      period: 30,
+      secret: OTPAuth.Secret.fromBase32(platformSetupKey),
+    });
+    const firstChallenge = await request(app.getHttpServer())
+      .post('/api/v1/platform/auth/login')
+      .send({ email: ownerEmail, password: ownerPassword })
+      .expect(200);
+    const futureCode = totp.generate({ timestamp: Date.now() + 30_000 });
+    await request(app.getHttpServer())
+      .post('/api/v1/platform/auth/mfa/verify')
+      .send({
+        challengeToken: firstChallenge.body.challengeToken,
+        mfaCode: futureCode,
+      })
+      .expect(200);
+    const replayChallenge = await request(app.getHttpServer())
+      .post('/api/v1/platform/auth/login')
+      .send({ email: ownerEmail, password: ownerPassword })
+      .expect(200);
+    await request(app.getHttpServer())
+      .post('/api/v1/platform/auth/mfa/verify')
+      .send({
+        challengeToken: replayChallenge.body.challengeToken,
+        mfaCode: futureCode,
+      })
+      .expect(401);
+
+    const recoveryChallenge = await request(app.getHttpServer())
+      .post('/api/v1/platform/auth/login')
+      .send({ email: ownerEmail, password: ownerPassword })
+      .expect(200);
+    const recovered = await request(app.getHttpServer())
+      .post('/api/v1/platform/auth/mfa/verify')
+      .send({
+        challengeToken: recoveryChallenge.body.challengeToken,
+        recoveryCode: platformRecoveryCodes[0],
+      })
+      .expect(200);
+    platformOwner = {
+      id: recovered.body.user.id,
+      accessToken: recovered.body.accessToken,
+      refreshCookie: (
+        recovered.headers['set-cookie'] as unknown as string[]
+      )[0].split(';')[0],
+    };
+  });
+
+  it('invites an MFA-protected auditor and enforces the independent catalog', async () => {
+    const roles = await platformAuthenticated(platformOwner)
+      .get('/api/v1/platform/roles')
+      .expect(200);
+    const auditorRole = roles.body.find(
+      (role: { name: string }) => role.name === 'PlatformAuditor',
+    );
+    await platformAuthenticated(platformOwner)
+      .post('/api/v1/platform/users')
+      .send({
+        email: 'auditor@fieldline.test',
+        firstName: 'Avery',
+        lastName: 'Auditor',
+        roleIds: [auditorRole.id],
+      })
+      .expect(201);
+    const invitationToken = tokenFromLastEmail();
+    await request(app.getHttpServer())
+      .post('/api/v1/platform/auth/invitations/inspect')
+      .send({ token: invitationToken })
+      .expect(200)
+      .expect((response) => expect(response.body.state).toBe('valid'));
+    await request(app.getHttpServer())
+      .post('/api/v1/platform/auth/invitations/accept')
+      .send({
+        token: invitationToken,
+        newPassword: 'AuditorPlatformPassword123!',
+        passwordConfirmation: 'AuditorPlatformPassword123!',
+      })
+      .expect(200);
+    const login = await request(app.getHttpServer())
+      .post('/api/v1/platform/auth/login')
+      .send({
+        email: 'auditor@fieldline.test',
+        password: 'AuditorPlatformPassword123!',
+      })
+      .expect(200);
+    const enrollment = await request(app.getHttpServer())
+      .post('/api/v1/platform/auth/mfa/enrollment')
+      .send({ challengeToken: login.body.challengeToken })
+      .expect(200);
+    const totp = new OTPAuth.TOTP({
+      issuer: 'FIELDLINE Platform',
+      label: 'auditor@fieldline.test',
+      algorithm: 'SHA1',
+      digits: 6,
+      period: 30,
+      secret: OTPAuth.Secret.fromBase32(enrollment.body.setupKey),
+    });
+    const verified = await request(app.getHttpServer())
+      .post('/api/v1/platform/auth/mfa/verify')
+      .send({
+        challengeToken: login.body.challengeToken,
+        mfaCode: totp.generate(),
+      })
+      .expect(200);
+    const auditor: Session = {
+      id: verified.body.user.id,
+      accessToken: verified.body.accessToken,
+      refreshCookie: (
+        verified.headers['set-cookie'] as unknown as string[]
+      )[0].split(';')[0],
+    };
+    await platformAuthenticated(auditor)
+      .get('/api/v1/platform/operations')
+      .expect(200);
+    await platformAuthenticated(auditor)
+      .get('/api/v1/platform/users')
+      .expect(403);
+    await platformAuthenticated(auditor).get('/api/v1/contacts').expect(401);
+
+    const audit = await platformAuthenticated(auditor)
+      .get('/api/v1/platform/audit')
+      .expect(200);
+    expect(
+      audit.body.data.some(
+        (record: { action: string }) =>
+          record.action === 'platform.permission_denied',
+      ),
+    ).toBe(true);
+    const auditId = audit.body.data[0].id as string;
+    await platformAuthenticated(auditor)
+      .patch(`/api/v1/platform/audit/${auditId}`)
+      .send({ context: {} })
+      .expect(404);
+    await platformAuthenticated(auditor)
+      .delete(`/api/v1/platform/audit/${auditId}`)
+      .expect(404);
+  });
+
+  it('provisions idempotently, suspends centrally, reactivates, and purges resumably', async () => {
+    const emailCount = fakeEmail.deliveries.length;
+    const created = await platformAuthenticated(platformOwner)
+      .post('/api/v1/platform/tenants')
+      .send({
+        name: 'Lifecycle Laboratory',
+        slug: 'lifecycle-lab',
+        adminEmail: 'admin@lifecycle.test',
+        adminFirstName: 'Lifecycle',
+        adminLastName: 'Admin',
+      })
+      .expect(201);
+    const organizationId = created.body.id as string;
+    const invitationToken = tokenFromLastEmail();
+    await platformAuthenticated(platformOwner)
+      .post('/api/v1/platform/tenants')
+      .send({
+        name: 'Lifecycle Laboratory',
+        slug: 'lifecycle-lab',
+        adminEmail: 'admin@lifecycle.test',
+        adminFirstName: 'Lifecycle',
+        adminLastName: 'Admin',
+      })
+      .expect(201)
+      .expect((response) =>
+        expect(response.body.alreadyProvisioned).toBe(true),
+      );
+    expect(fakeEmail.deliveries).toHaveLength(emailCount + 1);
+    await request(app.getHttpServer())
+      .post('/api/v1/auth/invitations/accept')
+      .send({
+        token: invitationToken,
+        newPassword: 'LifecycleAdminPassword123!',
+        passwordConfirmation: 'LifecycleAdminPassword123!',
+      })
+      .expect(200);
+    const tenant = await login(
+      'lifecycle-lab',
+      'admin@lifecycle.test',
+      'LifecycleAdminPassword123!',
+    );
+    const contact = await authenticated(tenant)
+      .post('/api/v1/contacts')
+      .send({ displayName: 'Lifecycle Wearer' })
+      .expect(201);
+    const device = await authenticated(tenant)
+      .post('/api/v1/devices')
+      .send({
+        contactId: contact.body.id,
+        label: 'Lifecycle headset',
+        type: 'realwear',
+        identifier: 'RW-LIFECYCLE-001',
+      })
+      .expect(201);
+    const provisioning = await authenticated(tenant)
+      .post(`/api/v1/devices/${device.body.id}/provisioning-codes`)
+      .send({})
+      .expect(201);
+    const paired = await request(app.getHttpServer())
+      .post('/api/v1/device-auth/pair')
+      .send({
+        organizationSlug: 'lifecycle-lab',
+        identifier: 'RW-LIFECYCLE-001',
+        code: provisioning.body.code,
+      })
+      .expect(201);
+    const database = app.get(DataSource);
+    const call = await database.getRepository(Call).save({
+      organizationId,
+      initiatedByUserId: tenant.id,
+      initiatedByDeviceId: null,
+      context: {},
+      mode: CallMode.Video,
+      recordingMode: RecordingMode.Screenshots,
+      status: CallStatus.Active,
+      roomName: `purge-${organizationId}`,
+      startedAt: new Date(),
+      endedAt: null,
+      endReason: null,
+      consentAcknowledged: true,
+    });
+    await database.getRepository(CallAsset).save({
+      organizationId,
+      callId: call.id,
+      type: AssetType.Screenshot,
+      provider: 'cloudinary',
+      providerAssetId: 'immutable-lifecycle-asset',
+      publicId: 'organizations/lifecycle/asset',
+      resourceType: AssetResourceType.Image,
+      deliveryType: 'authenticated',
+      version: '1',
+      format: 'jpg',
+      contentType: 'image/jpeg',
+      sizeBytes: '1024',
+      capturedByUserId: tenant.id,
+      capturedAt: new Date(),
+      status: AssetStatus.Ready,
+      metadata: {},
+    });
+
+    await platformAuthenticated(platformOwner)
+      .post(`/api/v1/platform/tenants/${organizationId}/suspend`)
+      .expect(201);
+    await authenticated(tenant).get('/api/v1/contacts').expect(401);
+    await authenticated(tenant)
+      .get(`/api/v1/calls/${call.id}/assets`)
+      .expect(401);
+    await authenticated(tenant)
+      .post('/api/v1/calls')
+      .send({
+        mode: 'video',
+        recordingMode: 'off',
+        consentAcknowledged: false,
+        targets: [],
+      })
+      .expect(401);
+    await request(app.getHttpServer())
+      .post('/api/v1/auth/refresh')
+      .set('Cookie', tenant.refreshCookie)
+      .expect(401);
+    await expect(
+      app.get(AuthService).login(
+        {
+          organizationSlug: 'lifecycle-lab',
+          email: 'admin@lifecycle.test',
+          password: 'LifecycleAdminPassword123!',
+        },
+        { ip: '127.0.0.1', userAgent: 'e2e-suspension-check' },
+      ),
+    ).rejects.toMatchObject({
+      response: {
+        error: 'organization_suspended',
+      },
+    });
+    await deviceAuthenticated(paired.body.accessToken)
+      .get('/api/v1/device/calls/invitations')
+      .expect(401);
+
+    await platformAuthenticated(platformOwner)
+      .post(`/api/v1/platform/tenants/${organizationId}/reactivate`)
+      .expect(201);
+    const restoredResult = await app.get(AuthService).login(
+      {
+        organizationSlug: 'lifecycle-lab',
+        email: 'admin@lifecycle.test',
+        password: 'LifecycleAdminPassword123!',
+      },
+      { ip: '127.0.0.1', userAgent: 'e2e-reactivation-check' },
+    );
+    const restored: Session = {
+      id: restoredResult.user.id,
+      accessToken: restoredResult.accessToken,
+      refreshCookie: restoredResult.refreshToken,
+    };
+    await authenticated(restored).get('/api/v1/contacts').expect(200);
+    await deviceAuthenticated(paired.body.accessToken)
+      .get('/api/v1/device/calls/invitations')
+      .expect(401);
+
+    await platformAuthenticated(platformOwner)
+      .delete(`/api/v1/platform/tenants/${organizationId}`)
+      .send({ slug: 'lifecycle-lab', acknowledgement: 'DELETE' })
+      .expect(200);
+    await database.getRepository(Organization).update(organizationId, {
+      purgeNextAttemptAt: new Date(Date.now() - 1_000),
+    });
+    fakeAsset.shouldFail = true;
+    await expect(jobs.processOrganizationPurges()).resolves.toMatchObject({
+      failed: 1,
+    });
+    expect(
+      await database.getRepository(Organization).findOne({
+        where: { id: organizationId },
+        withDeleted: true,
+      }),
+    ).toMatchObject({ purgeStatus: OrganizationPurgeStatus.Failed });
+    fakeAsset.shouldFail = false;
+    await database.getRepository(Organization).update(organizationId, {
+      purgeNextAttemptAt: new Date(Date.now() - 1_000),
+    });
+    await expect(jobs.processOrganizationPurges()).resolves.toMatchObject({
+      completed: 1,
+    });
+    expect(
+      await database.getRepository(Organization).findOne({
+        where: { id: organizationId },
+        withDeleted: true,
+      }),
+    ).toBeNull();
+    expect(fakeAsset.deleted).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          providerAssetId: 'immutable-lifecycle-asset',
+        }),
+      ]),
+    );
+    const platformAudit = await database.getRepository(PlatformAuditLog).find({
+      where: { organizationId },
+    });
+    expect(platformAudit.map((record) => record.action)).toEqual(
+      expect.arrayContaining([
+        'platform.tenant.deletion_scheduled',
+        'platform.tenant.purge_failed',
+        'platform.tenant.purge_completed',
+      ]),
+    );
+  });
+
+  it('rate limits repeated platform password attempts', async () => {
+    let limited = false;
+    for (let attempt = 0; attempt < 13; attempt += 1) {
+      const response = await request(app.getHttpServer())
+        .post('/api/v1/platform/auth/login')
+        .send({
+          email: 'rate-limit-probe@fieldline.test',
+          password: 'InvalidPlatformPassword123!',
+        });
+      expect([401, 429]).toContain(response.status);
+      if (response.status === 429) {
+        limited = true;
+        break;
+      }
+    }
+    expect(limited).toBe(true);
+  });
+
   function authenticated(session: Session) {
     const token = 'Bearer ' + session.accessToken;
     return {
@@ -1897,10 +2303,64 @@ describe('Consultation platform vertical slice (e2e)', () => {
   }
 
   async function onboard(name: string, slug: string, adminEmail: string) {
-    await request(app.getHttpServer())
-      .post('/api/v1/organizations')
-      .send({ name, slug, adminEmail, ...admin })
+    await platformAuthenticated(platformOwner)
+      .post('/api/v1/platform/tenants')
+      .send({
+        name,
+        slug,
+        adminEmail,
+        adminFirstName: admin.adminFirstName,
+        adminLastName: admin.adminLastName,
+      })
       .expect(201);
+    const token = tokenFromLastEmail();
+    await request(app.getHttpServer())
+      .post('/api/v1/auth/invitations/accept')
+      .send({
+        token,
+        newPassword: admin.adminPassword,
+        passwordConfirmation: admin.adminPassword,
+      })
+      .expect(200);
+  }
+
+  async function platformLoginAndEnroll(): Promise<Session> {
+    const login = await request(app.getHttpServer())
+      .post('/api/v1/platform/auth/login')
+      .send({
+        email: process.env.PLATFORM_OWNER_EMAIL,
+        password: process.env.PLATFORM_OWNER_PASSWORD,
+      })
+      .expect(200);
+    expect(login.body.next).toBe('enroll');
+    const enrollment = await request(app.getHttpServer())
+      .post('/api/v1/platform/auth/mfa/enrollment')
+      .send({ challengeToken: login.body.challengeToken })
+      .expect(200);
+    platformSetupKey = enrollment.body.setupKey as string;
+    const totp = new OTPAuth.TOTP({
+      issuer: 'FIELDLINE Platform',
+      label: process.env.PLATFORM_OWNER_EMAIL!,
+      algorithm: 'SHA1',
+      digits: 6,
+      period: 30,
+      secret: OTPAuth.Secret.fromBase32(enrollment.body.setupKey),
+    });
+    const verified = await request(app.getHttpServer())
+      .post('/api/v1/platform/auth/mfa/verify')
+      .send({
+        challengeToken: login.body.challengeToken,
+        mfaCode: totp.generate(),
+      })
+      .expect(200);
+    platformRecoveryCodes = verified.body.recoveryCodes as string[];
+    expect(platformRecoveryCodes).toHaveLength(10);
+    const cookies = verified.headers['set-cookie'] as unknown as string[];
+    return {
+      id: verified.body.user.id as string,
+      accessToken: verified.body.accessToken as string,
+      refreshCookie: cookies[0].split(';')[0],
+    };
   }
 
   async function login(
@@ -1917,6 +2377,22 @@ describe('Consultation platform vertical slice (e2e)', () => {
       id: response.body.user.id as string,
       accessToken: response.body.accessToken as string,
       refreshCookie: cookies[0].split(';')[0],
+    };
+  }
+
+  function platformAuthenticated(session: Session) {
+    const token = 'Bearer ' + session.accessToken;
+    return {
+      get: (path: string) =>
+        request(app.getHttpServer()).get(path).set('Authorization', token),
+      post: (path: string) =>
+        request(app.getHttpServer()).post(path).set('Authorization', token),
+      put: (path: string) =>
+        request(app.getHttpServer()).put(path).set('Authorization', token),
+      patch: (path: string) =>
+        request(app.getHttpServer()).patch(path).set('Authorization', token),
+      delete: (path: string) =>
+        request(app.getHttpServer()).delete(path).set('Authorization', token),
     };
   }
 

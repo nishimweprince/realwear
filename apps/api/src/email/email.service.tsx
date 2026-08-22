@@ -17,10 +17,11 @@ import {
 import PasswordChangedEmail from './templates/password-changed.email';
 import PasswordResetEmail from './templates/password-reset.email';
 import UserInvitationEmail from './templates/user-invitation.email';
+import PlatformInvitationEmail from './templates/platform-invitation.email';
 
 interface EmailIdentity {
-  organizationId: string;
-  userId: string;
+  organizationId: string | null;
+  userId: string | null;
   recipient: string;
   firstName: string;
   organizationName: string;
@@ -42,6 +43,17 @@ export interface PasswordResetEmailInput extends EmailIdentity {
 
 export interface PasswordChangedEmailInput extends EmailIdentity {
   changedAt: Date;
+}
+
+export interface PlatformInvitationEmailInput {
+  organizationId: null;
+  userId: null;
+  recipient: string;
+  firstName: string;
+  inviterName: string;
+  token: string;
+  expiresAt: Date;
+  idempotencyKey: string;
 }
 
 @Injectable()
@@ -108,6 +120,28 @@ export class EmailService {
     });
   }
 
+  async sendPlatformInvitation(input: PlatformInvitationEmailInput) {
+    const acceptanceUrl = this.actionUrl(
+      'platform/accept-invitation',
+      input.token,
+    );
+    return this.deliver({
+      ...input,
+      organizationName: 'FIELDLINE Platform',
+      workspaceSlug: 'platform',
+      type: EmailDeliveryType.PlatformInvitation,
+      subject: 'Activate your FIELDLINE platform account',
+      template: (
+        <PlatformInvitationEmail
+          firstName={input.firstName}
+          inviterName={input.inviterName}
+          acceptanceUrl={acceptanceUrl}
+          expiresAt={this.formatDate(input.expiresAt)}
+        />
+      ),
+    });
+  }
+
   private async deliver(
     input: EmailIdentity & {
       type: EmailDeliveryType;
@@ -145,7 +179,9 @@ export class EmailService {
         idempotencyKey: input.idempotencyKey,
         tags: [
           { name: 'message_type', value: input.type },
-          { name: 'organization_id', value: input.organizationId },
+          ...(input.organizationId
+            ? [{ name: 'organization_id', value: input.organizationId }]
+            : []),
         ],
       });
       delivery.providerMessageId = result.messageId;

@@ -10,6 +10,23 @@ process.env.JWT_REFRESH_SECRET =
   'test-refresh-secret-that-is-also-at-least-32-characters';
 process.env.DEVICE_JWT_SECRET =
   'test-device-secret-that-is-also-at-least-32-characters';
+process.env.PLATFORM_JWT_ACCESS_SECRET =
+  'test-platform-access-secret-at-least-32-characters';
+process.env.PLATFORM_JWT_REFRESH_SECRET =
+  'test-platform-refresh-secret-at-least-32-characters';
+process.env.PLATFORM_AUTH_TOKEN_SECRET =
+  'test-platform-token-secret-at-least-32-characters';
+process.env.PLATFORM_MFA_ENCRYPTION_KEY =
+  'MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=';
+process.env.PLATFORM_JWT_ACCESS_TTL = '5m';
+process.env.PLATFORM_JWT_REFRESH_TTL = '24h';
+process.env.PLATFORM_MFA_CHALLENGE_TTL_SECONDS = '300';
+process.env.PLATFORM_INVITATION_TTL_SECONDS = '86400';
+process.env.ORGANIZATION_PURGE_GRACE_DAYS = '30';
+process.env.PLATFORM_OWNER_EMAIL = 'owner@fieldline.test';
+process.env.PLATFORM_OWNER_PASSWORD = 'PlatformOwnerPassword123!';
+process.env.PLATFORM_OWNER_FIRST_NAME = 'Casey';
+process.env.PLATFORM_OWNER_LAST_NAME = 'Owner';
 // Gateway e2e coverage exercises direct in-process dispatch and must not wait
 // for a developer machine's optional Redis service.
 process.env.REDIS_URL = '';

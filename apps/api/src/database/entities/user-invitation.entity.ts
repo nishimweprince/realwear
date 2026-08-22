@@ -2,6 +2,7 @@ import { Column, Entity, Index, ManyToOne } from 'typeorm';
 import { BaseEntity } from '../../common/entities/base.entity';
 import { Organization } from './organization.entity';
 import { User } from './user.entity';
+import { PlatformUser } from './platform-user.entity';
 
 @Entity('user_invitations')
 @Index(['organizationId', 'userId', 'createdAt'])
@@ -20,11 +21,17 @@ export class UserInvitation extends BaseEntity {
   @ManyToOne(() => User, { onDelete: 'CASCADE' })
   user!: User;
 
-  @Column('uuid')
-  createdByUserId!: string;
+  @Column({ type: 'uuid', nullable: true })
+  createdByUserId!: string | null;
 
-  @ManyToOne(() => User, { onDelete: 'RESTRICT' })
-  createdByUser!: User;
+  @ManyToOne(() => User, { onDelete: 'RESTRICT', nullable: true })
+  createdByUser!: User | null;
+
+  @Column({ type: 'uuid', nullable: true })
+  createdByPlatformUserId!: string | null;
+
+  @ManyToOne(() => PlatformUser, { onDelete: 'RESTRICT', nullable: true })
+  createdByPlatformUser!: PlatformUser | null;
 
   @Index({ unique: true })
   @Column({ type: 'varchar', length: 64, select: false })
