@@ -63,10 +63,10 @@ export function PlatformAcceptInvitationPage() {
     }
   });
   return (
-    <main className="grid min-h-screen place-items-center bg-[#f7f5f2] px-4 py-10">
+    <main className="grid min-h-screen place-items-center bg-[#f6f9fb] px-4 py-10">
       <section className="panel w-full max-w-lg p-6 sm:p-8">
-        <p className="equipment-label text-[#9a6738]">Platform invitation</p>
-        <h1 className="mt-3 text-[1.7rem] font-medium text-[#2f2924]">
+        <p className="equipment-label text-[#3f7ca6]">Platform invitation</p>
+        <h1 className="mt-3 text-[1.7rem] font-medium text-[#173b57]">
           Activate operator access
         </h1>
         {state === "loading" && <LoadingState label="Inspecting invitation" />}
@@ -78,7 +78,7 @@ export function PlatformAcceptInvitationPage() {
         )}
         {state === "accepted" && (
           <div className="mt-6">
-            <p className="text-[13px] text-[#73675d]">
+            <p className="text-[13px] text-[#667987]">
               Your password is set. MFA enrollment is required when you first
               sign in.
             </p>
@@ -89,7 +89,7 @@ export function PlatformAcceptInvitationPage() {
         )}
         {state === "valid" && (
           <>
-            <p className="mt-2 text-[13px] text-[#73675d]">
+            <p className="mt-2 text-[13px] text-[#667987]">
               Welcome {identity?.firstName}. Set a password for{" "}
               {identity?.email}; MFA comes next.
             </p>

@@ -16,6 +16,7 @@ import {
   LoadingState,
 } from "../../components/state/state-panel";
 import { Button } from "../../components/ui/button";
+import { ConfirmationDialog } from "../../components/ui/confirmation-dialog";
 import { Dialog, DialogContent } from "../../components/ui/dialog";
 import { cn } from "../../lib/utils";
 import { platformApi, platformApiErrorMessage } from "../client";
@@ -128,7 +129,7 @@ export function PlatformRolesPage() {
         <section className="panel overflow-hidden">
           <div className="panel-label">Role registry</div>
           {roles.data?.length ? (
-            <div className="divide-y divide-[#e7e0da]">
+            <div className="divide-y divide-[#e7edf1]">
               {roles.data.map((role) => (
                 <button
                   key={role.id}
@@ -140,22 +141,22 @@ export function PlatformRolesPage() {
                     );
                   }}
                   className={cn(
-                    "w-full px-4 py-4 text-left",
+                    "w-full border px-4 py-4 text-left",
                     current?.id === role.id
-                      ? "border-l-2 border-[#9a6738] bg-[#fff8f2]"
-                      : "border-l-2 border-transparent hover:bg-[#faf9f7]",
+                      ? "border-[#a9cbd2] bg-[#edf6f7]"
+                      : "border-transparent hover:bg-[#f6f9fb]",
                   )}
                 >
-                  <span className="flex items-center gap-2 text-[13px] font-medium text-[#2f2924]">
+                  <span className="flex items-center gap-2 text-[13px] font-medium text-[#173b57]">
                     <ShieldCheck size={15} />
                     {role.name}
                     {role.isSystem && (
-                      <span className="ml-auto text-[10px] uppercase text-[#8b7766]">
+                      <span className="ml-auto text-[10px] uppercase text-[#8fa1ac]">
                         Starter
                       </span>
                     )}
                   </span>
-                  <span className="mt-1 block text-[11px] leading-4 text-[#73675d]">
+                  <span className="mt-1 block text-[11px] leading-4 text-[#667987]">
                     {role.description}
                   </span>
                 </button>
@@ -170,24 +171,24 @@ export function PlatformRolesPage() {
         </section>
         <section className="panel overflow-hidden">
           <div className="panel-label">Permission matrix · {current?.name}</div>
-          <div className="divide-y divide-[#e7e0da]">
+          <div className="divide-y divide-[#e7edf1]">
             {permissions.data?.map((permission) => (
               <label
                 key={permission.id}
-                className="grid cursor-pointer gap-2 p-4 hover:bg-[#faf9f7] sm:grid-cols-[1fr_180px]"
+                className="grid cursor-pointer gap-2 p-4 hover:bg-[#f6f9fb] sm:grid-cols-[1fr_180px]"
               >
                 <span>
-                  <span className="block text-[13px] font-medium text-[#2f2924]">
+                  <span className="block text-[13px] font-medium text-[#173b57]">
                     {permission.key}
                   </span>
-                  <span className="mt-1 block text-[11px] text-[#73675d]">
+                  <span className="mt-1 block text-[11px] text-[#667987]">
                     {permission.description}
                   </span>
                 </span>
-                <span className="flex items-center gap-2 text-[12px] text-[#5f544b]">
+                <span className="flex items-center gap-2 text-[12px] text-[#435d70]">
                   <input
                     type="checkbox"
-                    className="size-4 accent-[#9a6738]"
+                    className="size-4 accent-[#3f7ca6]"
                     checked={effectivePermissions.includes(permission.id)}
                     onChange={(event) =>
                       setSelectedPermissions((values) => {
@@ -203,23 +204,28 @@ export function PlatformRolesPage() {
               </label>
             ))}
           </div>
-          <div className="flex items-center justify-between gap-4 border-t border-[#dfd7d0] bg-[#faf9f7] p-4">
+          <div className="flex items-center justify-between gap-4 border-t border-[#d7e1e8] bg-[#f6f9fb] p-4">
             {error ? (
-              <p role="alert" className="text-[12px] text-[#8e433b]">
+              <p role="alert" className="text-[12px] text-[#874343]">
                 {error}
               </p>
             ) : (
-              <p className="text-[11px] text-[#73675d]">
+              <p className="text-[11px] text-[#667987]">
                 Saving invalidates sessions for assigned people.
               </p>
             )}
-            <Button
-              onClick={() => void savePermissions()}
-              disabled={!current || save.isPending}
-            >
-              <Save size={16} />
-              {save.isPending ? "Saving…" : "Save matrix"}
-            </Button>
+            <ConfirmationDialog
+              trigger={
+                <Button disabled={!current || save.isPending}>
+                  <Save size={16} />
+                  {save.isPending ? "Saving…" : "Save matrix"}
+                </Button>
+              }
+              title={`Save permissions for ${current?.name}?`}
+              description="Everyone currently assigned this role is signed out immediately and must sign back in under the new permission set."
+              actionLabel="Save and sign them out"
+              onConfirm={() => void savePermissions()}
+            />
           </div>
         </section>
       </div>

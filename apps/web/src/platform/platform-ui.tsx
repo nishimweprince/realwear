@@ -1,4 +1,5 @@
 import { Check, Clock3, LoaderCircle, TriangleAlert, X } from "lucide-react";
+import { Badge } from "../components/ui/badge";
 import type { PlatformTenant } from "./types";
 
 export function TenantStatus({ tenant }: { tenant: PlatformTenant }) {
@@ -9,21 +10,7 @@ export function TenantStatus({ tenant }: { tenant: PlatformTenant }) {
         ? "Purge processing"
         : "Deletion pending"
     : tenant.status;
-  const danger = tenant.purgeStatus === "failed";
-  return (
-    <span
-      className={`inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[11px] capitalize ${
-        danger
-          ? "border-[#d9b2aa] bg-[#fbf0ee] text-[#8e433b]"
-          : tenant.deletedAt || tenant.status === "suspended"
-            ? "border-[#d9c4a7] bg-[#fcf5eb] text-[#795b31]"
-            : "border-[#afd0ca] bg-[#eef7f5] text-[#356e66]"
-      }`}
-    >
-      <span className="size-1.5 rounded-full bg-current" aria-hidden />
-      {label}
-    </span>
-  );
+  return <Badge>{label}</Badge>;
 }
 
 export function OrganizationLifecycleLine({
@@ -79,12 +66,12 @@ export function OrganizationLifecycleLine({
           >
             {index > 0 && (
               <span
-                className="absolute right-1/2 top-3 hidden h-px w-full bg-[#dfd7d0] sm:block"
+                className="absolute right-1/2 top-3 hidden h-px w-full bg-[#d7e1e8] sm:block"
                 aria-hidden
               />
             )}
             <span
-              className={`relative z-10 grid size-7 place-items-center rounded-full border ${stage.state === "failed" ? "border-[#a54b4b] bg-[#fbf0ee] text-[#a54b4b]" : stage.state === "future" ? "border-[#d7cec6] bg-white text-[#9a8e84]" : "border-[#b98457] bg-[#fff8f2] text-[#8b5b32]"}`}
+              className={`relative z-10 grid size-7 place-items-center rounded-full border ${stage.state === "failed" ? "border-[#dababa] bg-[#fbf1f1] text-[#874343]" : stage.state === "future" ? "border-[#d7e1e8] bg-white text-[#8fa1ac]" : "border-[#a9cbd2] bg-[#edf6f7] text-[#356f7a]"}`}
             >
               <Icon
                 size={14}
@@ -93,7 +80,7 @@ export function OrganizationLifecycleLine({
                 }
               />
             </span>
-            <span className="text-[12px] text-[#5f544b] sm:mt-2 sm:block">
+            <span className="text-[12px] text-[#667987] sm:mt-2 sm:block">
               {stage.label}
             </span>
           </li>
@@ -113,17 +100,33 @@ export function MetricCell({
   note?: string;
 }) {
   return (
-    <div className="border-l-2 border-[#c1844c] pl-3">
-      <p className="equipment-label text-[#73675d]">{label}</p>
-      <p className="mt-2 text-2xl font-medium text-[#2f2924]">{value}</p>
-      {note && <p className="mt-1 text-[11px] text-[#85786e]">{note}</p>}
+    <div className="bg-white p-4">
+      <p className="equipment-label text-[#667987]">{label}</p>
+      <p className="mt-2 text-2xl font-medium text-[#173b57]">{value}</p>
+      {note && <p className="mt-1 text-[11px] text-[#667987]">{note}</p>}
+    </div>
+  );
+}
+
+export function MetricGrid({
+  columns = 4,
+  children,
+}: {
+  columns?: 4 | 5;
+  children: React.ReactNode;
+}) {
+  return (
+    <div
+      className={`grid gap-px overflow-hidden rounded-lg border border-[#d7e1e8] bg-[#d7e1e8] sm:grid-cols-2 ${columns === 5 ? "xl:grid-cols-5" : "xl:grid-cols-4"}`}
+    >
+      {children}
     </div>
   );
 }
 
 export function InlineBusy({ label }: { label: string }) {
   return (
-    <span className="inline-flex items-center gap-2 text-[13px] text-[#73675d]">
+    <span className="inline-flex items-center gap-2 text-[13px] text-[#667987]">
       <LoaderCircle size={15} className="animate-spin" />
       {label}
     </span>

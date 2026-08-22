@@ -6,7 +6,7 @@ import { Button } from "../../components/ui/button";
 import { platformApi } from "../client";
 import type { PlatformMetrics, PlatformOperations } from "../types";
 import { formatBytes, formatPlatformDate } from "../platform-formatters";
-import { MetricCell } from "../platform-ui";
+import { MetricCell, MetricGrid } from "../platform-ui";
 
 export function PlatformOperationsPage() {
   const query = useQuery({
@@ -49,28 +49,26 @@ export function PlatformOperationsPage() {
         </section>
       ) : (
         <>
-          <section className="panel p-5">
-            <div className="grid gap-6 sm:grid-cols-2 xl:grid-cols-4">
-              <MetricCell
-                label="Consultations ever"
-                value={query.data.metrics.consultations.total}
-                note="Count only"
-              />
-              <MetricCell
-                label="Ready asset bytes"
-                value={formatBytes(query.data.metrics.assets.readyBytes)}
-                note="Aggregate only"
-              />
-              <MetricCell
-                label="Recording failures"
-                value={query.data.operations.recordingIngestion.failed}
-              />
-              <MetricCell
-                label="Purge failures"
-                value={query.data.operations.organizationPurge.failed}
-              />
-            </div>
-          </section>
+          <MetricGrid>
+            <MetricCell
+              label="Consultations ever"
+              value={query.data.metrics.consultations.total}
+              note="Count only"
+            />
+            <MetricCell
+              label="Ready asset bytes"
+              value={formatBytes(query.data.metrics.assets.readyBytes)}
+              note="Aggregate only"
+            />
+            <MetricCell
+              label="Recording failures"
+              value={query.data.operations.recordingIngestion.failed}
+            />
+            <MetricCell
+              label="Purge failures"
+              value={query.data.operations.organizationPurge.failed}
+            />
+          </MetricGrid>
           <div className="grid gap-5 lg:grid-cols-2">
             <section className="panel overflow-hidden">
               <div className="panel-label">Provider posture</div>
@@ -102,19 +100,19 @@ export function PlatformOperationsPage() {
                 pending={query.data.operations.organizationPurge.scheduled}
                 failed={query.data.operations.organizationPurge.failed}
               />
-              <div className="border-t border-[#e7e0da] p-4 text-[11px] text-[#73675d]">
+              <div className="border-t border-[#e7edf1] p-4 text-[11px] text-[#667987]">
                 Checked {formatPlatformDate(query.data.operations.checkedAt)}
               </div>
             </section>
           </div>
-          <section className="rounded-lg border border-[#dfd7d0] bg-[#faf9f7] p-5">
+          <section className="panel p-5">
             <div className="flex gap-3">
-              <Database size={19} className="mt-0.5 text-[#9a6738]" />
+              <Database size={19} className="mt-0.5 text-[#3f7ca6]" />
               <div>
-                <h2 className="text-base font-medium text-[#2f2924]">
+                <h2 className="text-base font-medium text-[#173b57]">
                   Recovery posture
                 </h2>
-                <p className="mt-2 text-[12px] leading-5 text-[#73675d]">
+                <p className="mt-2 text-[12px] leading-5 text-[#667987]">
                   Purge work is idempotent and resumable. Failed attempts remain
                   visible on the organization record and retry with bounded
                   backoff. Provider deletion must be verified by immutable asset
@@ -139,10 +137,10 @@ function ProviderRow({
   value: string;
 }) {
   return (
-    <div className="flex items-center gap-3 border-b border-[#e7e0da] p-4 last:border-0">
-      <Icon size={17} className="text-[#9a6738]" />
-      <span className="text-[13px] text-[#5f544b]">{label}</span>
-      <span className="ml-auto rounded border border-[#d7cec6] bg-[#faf9f7] px-2 py-1 text-[11px] uppercase text-[#73675d]">
+    <div className="flex items-center gap-3 border-b border-[#e7edf1] p-4 last:border-0">
+      <Icon size={17} className="text-[#3f7ca6]" />
+      <span className="text-[13px] text-[#435d70]">{label}</span>
+      <span className="ml-auto rounded border border-[#d7e1e8] bg-[#f6f9fb] px-2 py-1 text-[11px] uppercase text-[#667987]">
         {value}
       </span>
     </div>
@@ -158,12 +156,12 @@ function QueueRow({
   failed: number;
 }) {
   return (
-    <div className="grid grid-cols-[1fr_auto_auto] items-center gap-4 border-b border-[#e7e0da] p-4">
-      <span className="text-[13px] font-medium text-[#2f2924]">{label}</span>
-      <span className="text-[11px] text-[#73675d]">{pending} pending</span>
+    <div className="grid grid-cols-[1fr_auto_auto] items-center gap-4 border-b border-[#e7edf1] p-4 last:border-0">
+      <span className="text-[13px] font-medium text-[#173b57]">{label}</span>
+      <span className="text-[11px] text-[#667987]">{pending} pending</span>
       <span
         className={
-          failed ? "text-[11px] text-[#8e433b]" : "text-[11px] text-[#356e66]"
+          failed ? "text-[11px] text-[#874343]" : "text-[11px] text-[#356f7a]"
         }
       >
         {failed} failed

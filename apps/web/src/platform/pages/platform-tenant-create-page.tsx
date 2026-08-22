@@ -97,7 +97,7 @@ export function PlatformTenantCreatePage() {
       <FormProvider {...methods}>
         <form onSubmit={submit} className="grid gap-5 lg:grid-cols-[1fr_340px]">
           <section className="panel p-5 sm:p-6">
-            <h2 className="text-lg font-medium text-[#2f2924]">
+            <h2 className="text-lg font-medium text-[#173b57]">
               Organization identity
             </h2>
             <div className="mt-5 grid gap-4 sm:grid-cols-2">
@@ -124,16 +124,16 @@ export function PlatformTenantCreatePage() {
           </section>
           <aside className="space-y-5">
             <section className="panel p-5">
-              <h2 className="text-base font-medium text-[#2f2924]">
+              <h2 className="text-base font-medium text-[#173b57]">
                 Standard access
               </h2>
-              <p className="mt-2 text-[12px] leading-5 text-[#73675d]">
+              <p className="mt-2 text-[12px] leading-5 text-[#667987]">
                 All organizations receive the same capabilities. Plans, billing,
                 quotas, and feature tiers are not part of provisioning.
               </p>
             </section>
             <section className="panel p-5">
-              <h2 className="text-base font-medium text-[#2f2924]">Defaults</h2>
+              <h2 className="text-base font-medium text-[#173b57]">Defaults</h2>
               <div className="mt-4 space-y-4">
                 <TextField<Form> name="timezone" label="Timezone" />
                 <TextField<Form>

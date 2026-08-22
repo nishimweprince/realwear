@@ -14,6 +14,7 @@ import { PageHeader } from "../../components/layout/page-header";
 import { ErrorState, LoadingState } from "../../components/state/state-panel";
 import { Button } from "../../components/ui/button";
 import { ConfirmationDialog } from "../../components/ui/confirmation-dialog";
+import { Dialog, DialogContent } from "../../components/ui/dialog";
 import { usePlatformSessionStore } from "../../stores/platform-session-store";
 import { platformApi, platformApiErrorMessage } from "../client";
 import { formatPlatformDate } from "../platform-formatters";
@@ -40,6 +41,7 @@ export function PlatformTenantDetailPage() {
   const permissions = usePlatformSessionStore(
     (state) => state.user?.permissions ?? [],
   );
+  const [deleteOpen, setDeleteOpen] = useState(false);
   const [deleteSlug, setDeleteSlug] = useState("");
   const [deleteWord, setDeleteWord] = useState("");
   const [actionError, setActionError] = useState<string>();
@@ -101,6 +103,7 @@ export function PlatformTenantDetailPage() {
       }),
     onSuccess: async () => {
       await refresh();
+      setDeleteOpen(false);
       setDeleteSlug("");
       setDeleteWord("");
     },
@@ -149,7 +152,7 @@ export function PlatformTenantDetailPage() {
         <OrganizationLifecycleLine tenant={tenant} />
         {tenant.deletedAt && (
           <div
-            className={`mt-5 rounded-md border p-4 text-[13px] ${tenant.purgeStatus === "failed" ? "border-[#d9b2aa] bg-[#fbf0ee] text-[#7e4039]" : "border-[#d8c2ae] bg-[#fffaf6] text-[#73604f]"}`}
+            className={`mt-5 rounded-md border p-4 text-[13px] ${tenant.purgeStatus === "failed" ? "border-[#dababa] bg-[#fbf1f1] text-[#874343]" : "border-[#dac49f] bg-[#fbf6ed] text-[#765a2b]"}`}
           >
             <strong className="font-medium">
               {tenant.purgeStatus === "failed"
@@ -174,7 +177,7 @@ export function PlatformTenantDetailPage() {
               handle(() => save.mutateAsync(values)),
             )}
           >
-            <h2 className="text-lg font-medium text-[#2f2924]">
+            <h2 className="text-lg font-medium text-[#173b57]">
               Organization metadata
             </h2>
             <div className="mt-5 grid gap-4 sm:grid-cols-2">
@@ -216,10 +219,10 @@ export function PlatformTenantDetailPage() {
         </FormProvider>
         <aside className="space-y-5">
           <section className="panel p-5">
-            <h2 className="text-base font-medium text-[#2f2924]">
+            <h2 className="text-base font-medium text-[#173b57]">
               Access state
             </h2>
-            <p className="mt-2 text-[12px] leading-5 text-[#73675d]">
+            <p className="mt-2 text-[12px] leading-5 text-[#667987]">
               Suspension centrally revokes tenant sessions and device
               credentials. Reactivation preserves data; devices must be
               reprovisioned.
@@ -266,48 +269,25 @@ export function PlatformTenantDetailPage() {
               </div>
             )}
           </section>
-          <section className="rounded-lg border border-[#d9b2aa] bg-[#fffafa] p-5">
-            <h2 className="text-base font-medium text-[#7e4039]">
+          <section className="rounded-lg border border-[#dababa] bg-[#fdf7f7] p-5">
+            <h2 className="text-base font-medium text-[#874343]">
               Deletion lifecycle
             </h2>
-            <p className="mt-2 text-[12px] leading-5 text-[#7c625e]">
+            <p className="mt-2 text-[12px] leading-5 text-[#8a6c6c]">
               Soft deletion starts a recoverable grace period. The purge worker
               later removes provider assets by immutable ID and tenant database
               rows.
             </p>
             {!tenant.deletedAt ? (
-              <div className="mt-4 space-y-3">
-                <label className="block text-[12px] text-[#5f544b]">
-                  Type the workspace slug
-                  <input
-                    value={deleteSlug}
-                    onChange={(event) => setDeleteSlug(event.target.value)}
-                    className="mt-1.5 h-9 w-full rounded-md border border-[#d4b6b0] bg-white px-3 text-[13px]"
-                  />
-                </label>
-                <label className="block text-[12px] text-[#5f544b]">
-                  Type DELETE
-                  <input
-                    value={deleteWord}
-                    onChange={(event) => setDeleteWord(event.target.value)}
-                    className="mt-1.5 h-9 w-full rounded-md border border-[#d4b6b0] bg-white px-3 text-[13px]"
-                  />
-                </label>
-                <Button
-                  variant="danger"
-                  className="w-full"
-                  disabled={
-                    !permissions.includes("tenant.delete") ||
-                    deleteSlug !== tenant.slug ||
-                    deleteWord !== "DELETE" ||
-                    deletion.isPending
-                  }
-                  onClick={() => void handle(() => deletion.mutateAsync())}
-                >
-                  <Trash2 size={16} />
-                  {deletion.isPending ? "Scheduling…" : "Schedule deletion"}
-                </Button>
-              </div>
+              <Button
+                variant="danger"
+                className="mt-4 w-full"
+                disabled={!permissions.includes("tenant.delete")}
+                onClick={() => setDeleteOpen(true)}
+              >
+                <Trash2 size={16} />
+                Delete organization
+              </Button>
             ) : (
               <Button
                 variant="secondary"
@@ -329,11 +309,68 @@ export function PlatformTenantDetailPage() {
       {actionError && (
         <div
           role="alert"
-          className="rounded-md border border-[#d9b2aa] bg-[#fbf0ee] p-3 text-[13px] text-[#7e4039]"
+          className="rounded-md border border-[#dababa] bg-[#fbf1f1] p-3 text-[13px] text-[#874343]"
         >
           {actionError}
         </div>
       )}
+      <Dialog
+        open={deleteOpen}
+        onOpenChange={(next) => {
+          setDeleteOpen(next);
+          if (!next) {
+            setDeleteSlug("");
+            setDeleteWord("");
+          }
+        }}
+      >
+        <DialogContent
+          title={`Delete ${tenant.name}?`}
+          description="This starts a recoverable grace period, then the purge worker permanently removes provider assets and every tenant database row. Confirm you have the right organization."
+        >
+          <div className="space-y-4 p-5">
+            <label className="block text-[12px] text-[#435d70]">
+              Type the workspace slug ({tenant.slug})
+              <input
+                autoFocus
+                value={deleteSlug}
+                onChange={(event) => setDeleteSlug(event.target.value)}
+                className="mt-1.5 h-9 w-full rounded-md border border-[#c7d5de] bg-white px-3 text-[13px] outline-none focus:border-[#3f7ca6]"
+              />
+            </label>
+            <label className="block text-[12px] text-[#435d70]">
+              Type DELETE
+              <input
+                value={deleteWord}
+                onChange={(event) => setDeleteWord(event.target.value)}
+                className="mt-1.5 h-9 w-full rounded-md border border-[#c7d5de] bg-white px-3 text-[13px] outline-none focus:border-[#3f7ca6]"
+              />
+            </label>
+            {actionError && (
+              <p role="alert" className="text-[12px] text-[#874343]">
+                {actionError}
+              </p>
+            )}
+            <div className="flex justify-end gap-2 pt-1">
+              <Button variant="secondary" onClick={() => setDeleteOpen(false)}>
+                Keep it
+              </Button>
+              <Button
+                variant="danger"
+                disabled={
+                  deleteSlug !== tenant.slug ||
+                  deleteWord !== "DELETE" ||
+                  deletion.isPending
+                }
+                onClick={() => void handle(() => deletion.mutateAsync())}
+              >
+                <Trash2 size={16} />
+                {deletion.isPending ? "Scheduling…" : "Schedule deletion"}
+              </Button>
+            </div>
+          </div>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

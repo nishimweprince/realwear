@@ -49,7 +49,7 @@ export function PlatformAuditDetailPage() {
       <div className="grid gap-5 lg:grid-cols-[1fr_380px]">
         <section className="panel overflow-hidden">
           <div className="panel-label">Safe event context</div>
-          <pre className="overflow-x-auto whitespace-pre-wrap break-words p-5 text-[12px] leading-5 text-[#493b30]">
+          <pre className="overflow-x-auto whitespace-pre-wrap break-words p-5 text-[12px] leading-5 text-[#28475e]">
             {JSON.stringify(record.context, null, 2)}
           </pre>
         </section>
@@ -83,9 +83,9 @@ export function PlatformAuditDetailPage() {
 }
 function Definition({ label, value }: { label: string; value: string }) {
   return (
-    <div className="border-b border-[#e7e0da] p-4 last:border-0">
-      <dt className="equipment-label text-[#73675d]">{label}</dt>
-      <dd className="mt-1 break-words text-[12px] text-[#2f2924]">{value}</dd>
+    <div className="border-b border-[#e7edf1] p-4 last:border-0">
+      <dt className="equipment-label text-[#667987]">{label}</dt>
+      <dd className="mt-1 break-words text-[12px] text-[#173b57]">{value}</dd>
     </div>
   );
 }

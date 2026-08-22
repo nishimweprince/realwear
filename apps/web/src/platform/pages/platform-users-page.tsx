@@ -15,6 +15,7 @@ import {
 import { PageHeader } from "../../components/layout/page-header";
 import { Badge } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
+import { ConfirmationDialog } from "../../components/ui/confirmation-dialog";
 import { Dialog, DialogContent } from "../../components/ui/dialog";
 import { platformApi, platformApiErrorMessage } from "../client";
 import type { Page, PlatformRole, PlatformUserRecord } from "../types";
@@ -81,10 +82,10 @@ export function PlatformUsersPage() {
         header: "Platform person",
         cell: ({ row }) => (
           <div>
-            <p className="font-medium text-[#2f2924]">
+            <p className="font-medium text-[#173b57]">
               {row.original.firstName} {row.original.lastName}
             </p>
-            <p className="mt-0.5 text-[11px] text-[#73675d]">
+            <p className="mt-0.5 text-[11px] text-[#667987]">
               {row.original.email}
             </p>
           </div>
@@ -116,22 +117,45 @@ export function PlatformUsersPage() {
         id: "action",
         header: "",
         enableHiding: false,
-        cell: ({ row }) => (
-          <Button
-            variant="quiet"
-            size="sm"
-            disabled={update.isPending || row.original.status === "invited"}
-            onClick={() =>
-              void update.mutateAsync({
-                id: row.original.id,
-                status:
-                  row.original.status === "disabled" ? "active" : "disabled",
-              })
-            }
-          >
-            {row.original.status === "disabled" ? "Enable" : "Disable"}
-          </Button>
-        ),
+        cell: ({ row }) =>
+          row.original.status === "disabled" ? (
+            <Button
+              variant="quiet"
+              size="sm"
+              disabled={update.isPending}
+              onClick={() =>
+                void update.mutateAsync({
+                  id: row.original.id,
+                  status: "active",
+                })
+              }
+            >
+              Enable
+            </Button>
+          ) : (
+            <ConfirmationDialog
+              trigger={
+                <Button
+                  variant="quiet"
+                  size="sm"
+                  disabled={
+                    update.isPending || row.original.status === "invited"
+                  }
+                >
+                  Disable
+                </Button>
+              }
+              title={`Disable ${row.original.firstName} ${row.original.lastName}?`}
+              description="Their sessions end immediately and they can no longer sign in to platform operations until re-enabled."
+              actionLabel="Disable access"
+              onConfirm={() =>
+                void update.mutateAsync({
+                  id: row.original.id,
+                  status: "disabled",
+                })
+              }
+            />
+          ),
       },
     ],
     [update],

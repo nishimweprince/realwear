@@ -9,9 +9,15 @@ const tones: Record<string, string> = {
   invited: "border-[#dac49f] bg-[#fbf6ed] text-[#765a2b]",
   unprovisioned: "border-[#dac49f] bg-[#fbf6ed] text-[#765a2b]",
   pending: "border-[#dac49f] bg-[#fbf6ed] text-[#765a2b]",
+  scheduled: "border-[#dac49f] bg-[#fbf6ed] text-[#765a2b]",
+  processing: "border-[#dac49f] bg-[#fbf6ed] text-[#765a2b]",
+  "deletion pending": "border-[#dac49f] bg-[#fbf6ed] text-[#765a2b]",
+  "purge processing": "border-[#dac49f] bg-[#fbf6ed] text-[#765a2b]",
+  suspended: "border-[#dababa] bg-[#fbf1f1] text-[#874343]",
   disabled: "border-[#dababa] bg-[#fbf1f1] text-[#874343]",
   failed: "border-[#dababa] bg-[#fbf1f1] text-[#874343]",
   offline: "border-[#dababa] bg-[#fbf1f1] text-[#874343]",
+  "purge failed": "border-[#dababa] bg-[#fbf1f1] text-[#874343]",
 };
 
 export function Badge({

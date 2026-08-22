@@ -107,9 +107,9 @@ export function PlatformLoginPage() {
         title="Store these recovery codes"
         description="Each code can restore access once. They will not be displayed again."
       >
-        <div className="rounded-md border border-[#d8c2ae] bg-[#fcf8f4] p-4">
+        <div className="rounded-md border border-[#b9cedb] bg-[#f6f9fb] p-4">
           <ul
-            className="grid grid-cols-2 gap-2 font-mono text-[13px] text-[#493b30]"
+            className="grid grid-cols-2 gap-2 font-mono text-[13px] text-[#28475e]"
             aria-label="Recovery codes"
           >
             {recoveryCodes.map((code) => (
@@ -186,9 +186,9 @@ export function PlatformLoginPage() {
       ) : (
         <>
           {challenge.mode === "enroll" && challenge.otpauthUri && (
-            <div className="mb-5 grid gap-4 rounded-md border border-[#dfd7d0] bg-[#faf9f7] p-4 sm:grid-cols-[148px_1fr] sm:items-center">
+            <div className="mb-5 grid gap-4 rounded-md border border-[#d7e1e8] bg-[#f6f9fb] p-4 sm:grid-cols-[148px_1fr] sm:items-center">
               <div
-                className="rounded-md border border-[#dfd7d0] bg-white p-2"
+                className="rounded-md border border-[#d7e1e8] bg-white p-2"
                 data-testid="platform-mfa-qr"
               >
                 <QRCodeSVG
@@ -198,13 +198,13 @@ export function PlatformLoginPage() {
                 />
               </div>
               <div className="min-w-0">
-                <p className="text-[13px] font-medium text-[#2f2924]">
+                <p className="text-[13px] font-medium text-[#173b57]">
                   Can’t scan?
                 </p>
-                <p className="mt-1 text-[12px] text-[#73675d]">
+                <p className="mt-1 text-[12px] text-[#667987]">
                   Enter this setup key manually.
                 </p>
-                <code className="mt-2 block break-all rounded bg-white p-2 text-[11px] text-[#493b30]">
+                <code className="mt-2 block break-all rounded bg-white p-2 text-[11px] text-[#28475e]">
                   {challenge.setupKey}
                 </code>
               </div>
@@ -236,7 +236,7 @@ export function PlatformLoginPage() {
               </Button>
               <button
                 type="button"
-                className="w-full text-center text-[12px] text-[#7c593b] hover:underline"
+                className="w-full text-center text-[12px] text-[#3f7ca6] hover:underline"
                 onClick={() => {
                   setChallenge(null);
                   verification.reset();
@@ -264,30 +264,29 @@ function PlatformAccessShell({
   children: React.ReactNode;
 }) {
   return (
-    <main className="grid min-h-screen place-items-center bg-[#f7f5f2] px-4 py-10">
+    <main className="grid min-h-screen place-items-center bg-[#f6f9fb] px-4 py-10">
       <section className="w-full max-w-[500px]">
         <div className="mb-5 flex items-center gap-3">
-          <div className="grid size-9 place-items-center rounded-md border border-[#c59c78] bg-[#2f2924] text-sm font-medium text-white">
+          <div className="grid size-9 place-items-center rounded-md border border-[#7391a5] bg-[#173b57] text-sm font-medium text-white">
             FL
           </div>
           <div>
-            <div className="text-lg font-medium text-[#2f2924]">FIELDLINE</div>
-            <div className="equipment-label mt-1 text-[#73675d]">
+            <div className="text-lg font-medium text-[#173b57]">FIELDLINE</div>
+            <div className="equipment-label mt-1 text-[#667987]">
               Platform operations
             </div>
           </div>
         </div>
-        <div className="overflow-hidden rounded-lg border border-[#dfd7d0] bg-white shadow-[0_16px_44px_rgba(47,41,36,.09)]">
-          <div className="h-1 bg-[#9a6738]" />
+        <div className="overflow-hidden rounded-lg border border-[#d7e1e8] bg-white shadow-[0_16px_44px_rgba(23,59,87,.1)]">
           <div className="p-6 sm:p-8">
-            <div className="flex items-center gap-2 text-[#9a6738]">
+            <div className="flex items-center gap-2 text-[#3f7ca6]">
               <KeyRound size={17} />
               <p className="equipment-label">{eyebrow}</p>
             </div>
-            <h1 className="mt-3 text-[1.7rem] font-medium text-[#2f2924]">
+            <h1 className="mt-3 text-[1.7rem] font-medium text-[#173b57]">
               {title}
             </h1>
-            <p className="mt-2 text-[13px] leading-5 text-[#73675d]">
+            <p className="mt-2 text-[13px] leading-5 text-[#667987]">
               {description}
             </p>
             <div className="mt-7">{children}</div>

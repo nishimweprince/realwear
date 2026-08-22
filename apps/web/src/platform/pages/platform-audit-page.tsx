@@ -31,7 +31,7 @@ export function PlatformAuditPage() {
         accessorKey: "action",
         header: "Event",
         cell: ({ getValue }) => (
-          <code className="text-[12px] text-[#5f4430]">
+          <code className="text-[12px] text-[#28475e]">
             {getValue<string>()}
           </code>
         ),
@@ -42,7 +42,7 @@ export function PlatformAuditPage() {
         cell: ({ row }) => (
           <div>
             <p>{row.original.targetType}</p>
-            <p className="mt-0.5 max-w-52 truncate text-[10px] text-[#73675d]">
+            <p className="mt-0.5 max-w-52 truncate text-[10px] text-[#667987]">
               {row.original.targetId ?? "system"}
             </p>
           </div>
@@ -52,7 +52,7 @@ export function PlatformAuditPage() {
         accessorKey: "platformUserId",
         header: "Actor",
         cell: ({ getValue }) => (
-          <span className="block max-w-48 truncate text-[11px] text-[#73675d]">
+          <span className="block max-w-48 truncate text-[11px] text-[#667987]">
             {getValue<string | null>() ?? "system"}
           </span>
         ),

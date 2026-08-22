@@ -29,12 +29,12 @@ export function PlatformTenantsPage() {
         cell: ({ row }) => (
           <div>
             <Link
-              className="font-medium text-[#7c593b] hover:underline"
+              className="font-medium text-[#3f7ca6] hover:underline"
               to={`/platform/organizations/${row.original.id}`}
             >
               {row.original.name}
             </Link>
-            <div className="mt-0.5 text-[11px] text-[#73675d]">
+            <div className="mt-0.5 text-[11px] text-[#667987]">
               {row.original.slug}
             </div>
           </div>
@@ -51,7 +51,7 @@ export function PlatformTenantsPage() {
         cell: ({ row }) => (
           <span>
             {row.original.userCount}
-            <span className="ml-1 text-[11px] text-[#73675d]">
+            <span className="ml-1 text-[11px] text-[#667987]">
               ({row.original.invitedUserCount} invited)
             </span>
           </span>
