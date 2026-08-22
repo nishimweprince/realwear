@@ -131,6 +131,7 @@ For real delivery, verify a sending domain in Resend, create an API key scoped t
 | `SCREENSHOT_MAX_BYTES`                                                  | API        | Maximum verified screenshot upload response size       |
 | `RECORDING_STAGING_DIR`, `RECORDING_EGRESS_MOUNT_PATH`                  | Worker/API | Derived worker path and Egress-visible mount path      |
 | `RECORDING_UPLOAD_CHUNK_BYTES`, `RECORDING_MAX_ATTEMPTS`                | Worker     | Chunked Cloudinary upload and retry policy             |
+| `CLOUDINARY_MAX_UPLOAD_BYTES`                                            | Worker     | Account upload ceiling; oversized recordings fail without retry |
 | `WORKER_POLL_INTERVAL_MS`, `RETENTION_INTERVAL_MS`                      | Worker     | Durable job and retention sweep cadence                |
 | `VITE_API_URL`                                                          | Web build  | Non-secret API base URL only                           |
 | `VITE_MEDIA_PROVIDER`                                                   | Web build  | Fake preflight simulation or real browser devices      |

@@ -206,6 +206,11 @@ export class EnvironmentVariables {
   @Type(() => Number)
   RECORDING_UPLOAD_CHUNK_BYTES = 20_971_520;
 
+  @IsInt()
+  @Min(5_242_880)
+  @Type(() => Number)
+  CLOUDINARY_MAX_UPLOAD_BYTES = 104_857_600;
+
   @IsString()
   RECORDING_STAGING_DIR = '/var/lib/consultation-recordings';
 

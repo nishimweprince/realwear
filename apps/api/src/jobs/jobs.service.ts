@@ -38,6 +38,7 @@ export class JobsService {
   private readonly stagingDirectory: string;
   private readonly chunkSize: number;
   private readonly maxAttempts: number;
+  private readonly maxUploadBytes: number;
   private readonly deviceOfflineAfterMs: number;
   private readonly stuckRecordingAfterMs = 15 * 60_000;
   private readonly stuckScreenshotAfterMs = 10 * 60_000;
@@ -73,6 +74,10 @@ export class JobsService {
       20_971_520,
     );
     this.maxAttempts = config.get<number>('RECORDING_MAX_ATTEMPTS', 8);
+    this.maxUploadBytes = config.get<number>(
+      'CLOUDINARY_MAX_UPLOAD_BYTES',
+      104_857_600,
+    );
     this.deviceOfflineAfterMs =
       config.get<number>('DEVICE_OFFLINE_AFTER_SECONDS', 90) * 1000;
   }
@@ -373,6 +378,11 @@ export class JobsService {
       if (!file.isFile() || file.size <= 0) {
         throw new Error('Recording staging file is unavailable');
       }
+      if (file.size > this.maxUploadBytes) {
+        throw new Error(
+          `Recording file size ${file.size} exceeds configured upload limit ${this.maxUploadBytes}`,
+        );
+      }
       const result = await this.provider.uploadChunkedStream(
         createReadStream(filePath),
         {
@@ -434,7 +444,11 @@ export class JobsService {
         context: { bytes: result.bytes },
       });
     } catch (error) {
-      await this.markFailure(claimed, error);
+      await this.markFailure(
+        claimed,
+        error,
+        this.isPermanentRecordingFailure(error),
+      );
     }
   }
 
@@ -496,9 +510,24 @@ export class JobsService {
     );
   }
 
+  private isPermanentRecordingFailure(error: unknown) {
+    const message = this.safeError(error).toLowerCase();
+    return (
+      message.includes('size too large') ||
+      message.includes('upload limit') ||
+      message.includes('maximum is')
+    );
+  }
+
   private failureCode(error: unknown) {
     const message = this.safeError(error).toLowerCase();
     if (message.includes('staging')) return 'staging_unavailable';
+    if (
+      message.includes('size too large') ||
+      message.includes('upload limit')
+    ) {
+      return 'provider_file_too_large';
+    }
     if (message.includes('verification')) return 'provider_verification_failed';
     if (message.includes('ended')) return 'call_ended';
     return 'provider_operation_failed';
