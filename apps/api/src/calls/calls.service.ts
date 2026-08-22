@@ -2003,6 +2003,7 @@ export class CallsService {
       role,
       canPublish: true,
       canSubscribe: true,
+      canPublishData: true,
     });
   }
 
@@ -2019,6 +2020,7 @@ export class CallsService {
       role,
       canPublish: true,
       canSubscribe: true,
+      canPublishData: false,
     });
   }
 

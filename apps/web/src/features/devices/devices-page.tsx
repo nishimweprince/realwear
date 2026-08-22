@@ -38,10 +38,15 @@ import { ConfirmationDialog } from "../../components/ui/confirmation-dialog";
 import { Dialog, DialogContent } from "../../components/ui/dialog";
 import { Select } from "../../components/ui/select";
 import { formatDate } from "../../lib/utils";
+import {
+  DEVICE_ASSIGNMENT_DESCRIPTION,
+  DEVICE_ASSIGNMENT_LABEL,
+  DEVICE_ASSIGNMENT_PLACEHOLDER,
+} from "./device-assignment";
 import { EnrollmentPanel } from "./enrollment-panel";
 
 const deviceSchema = z.object({
-  contactId: z.string().uuid("Select a contact"),
+  contactId: z.string().uuid("Select an assigned person"),
   label: z.string().min(2, "Enter a device label"),
   type: z.enum(["realwear", "web", "mobile", "other"]),
   identifier: z.string().min(2, "Enter the hardware or endpoint identifier"),
@@ -145,7 +150,7 @@ export function DevicesPage() {
       },
       {
         id: "contact",
-        header: "Assigned contact",
+        header: DEVICE_ASSIGNMENT_LABEL,
         enableSorting: false,
         cell: ({ row }) => row.original.contact?.displayName ?? "—",
       },
@@ -223,7 +228,7 @@ export function DevicesPage() {
       <PageHeader
         eyebrow="Endpoint registry"
         title="Devices"
-        description="Register hands-free field hardware and web endpoints against the contact responsible for each device."
+        description="Register independently authenticated field endpoints and assign each one to the person responsible for it."
         actions={
           <Can permission="device.create">
             <Button asChild>
@@ -246,7 +251,7 @@ export function DevicesPage() {
         onRetry={() => void devices.refetch()}
         searchPlaceholder="Search devices"
         emptyTitle="No devices registered"
-        emptyDescription="Register a RealWear or web endpoint after adding its contact."
+        emptyDescription="Register a RealWear or web endpoint after adding its assigned person."
         toolbar={
           <div className="flex items-center gap-2 text-[13px] text-[#667987]">
             <span>Status</span>
@@ -379,8 +384,9 @@ function DeviceDialog({
           />
           <ComboboxField<DeviceForm>
             name="contactId"
-            label="Assigned contact"
-            placeholder="Search contacts"
+            label={DEVICE_ASSIGNMENT_LABEL}
+            placeholder={DEVICE_ASSIGNMENT_PLACEHOLDER}
+            description={DEVICE_ASSIGNMENT_DESCRIPTION}
             options={contacts.map((contact) => ({
               value: contact.id,
               label: contact.displayName,

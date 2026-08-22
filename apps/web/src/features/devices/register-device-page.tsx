@@ -20,10 +20,15 @@ import {
 import { PageHeader } from "../../components/layout/page-header";
 import { Button } from "../../components/ui/button";
 import { useAuth } from "../auth/auth-context";
+import {
+  DEVICE_ASSIGNMENT_DESCRIPTION,
+  DEVICE_ASSIGNMENT_LABEL,
+  DEVICE_ASSIGNMENT_PLACEHOLDER,
+} from "./device-assignment";
 import { EnrollmentPanel } from "./enrollment-panel";
 
 const deviceSchema = z.object({
-  contactId: z.string().uuid("Select a contact"),
+  contactId: z.string().uuid("Select an assigned person"),
   label: z.string().min(2, "Enter a device label"),
   type: z.enum(["realwear", "web", "mobile", "other"]),
   identifier: z.string().min(2, "Enter the hardware or endpoint identifier"),
@@ -170,7 +175,7 @@ export function RegisterDevicePage() {
       <PageHeader
         eyebrow="Endpoint registry"
         title="Register device"
-        description="Add a RealWear or web endpoint against the contact responsible for it, then pair it right away."
+        description="Add an independently authenticated RealWear or web endpoint, assign its responsible person, then pair it right away."
         actions={
           <Button asChild variant="quiet" size="sm">
             <Link to="/devices">
@@ -202,8 +207,9 @@ export function RegisterDevicePage() {
             />
             <ComboboxField<DeviceForm>
               name="contactId"
-              label="Assigned contact"
-              placeholder="Search contacts"
+              label={DEVICE_ASSIGNMENT_LABEL}
+              placeholder={DEVICE_ASSIGNMENT_PLACEHOLDER}
+              description={DEVICE_ASSIGNMENT_DESCRIPTION}
               options={(contacts.data ?? []).map((contact) => ({
                 value: contact.id,
                 label: contact.displayName,

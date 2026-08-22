@@ -7,12 +7,16 @@ import {
   FileLock2,
   Image as ImageIcon,
   LoaderCircle,
+  Maximize2,
+  MessageSquareText,
+  Minimize2,
   Radio,
   ShieldCheck,
   Users,
+  X,
 } from "lucide-react";
 import { useState } from "react";
-import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams } from "react-router-dom";
 import { api, apiErrorMessage } from "../../api/client";
 import type {
   Call,
@@ -25,25 +29,20 @@ import type {
 import { ErrorState, LoadingState } from "../../components/state/state-panel";
 import { Badge } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
-import { describeEndReason, formatDuration } from "../../lib/utils";
+import { cn, describeEndReason, formatDuration } from "../../lib/utils";
+import { useActiveConsultation } from "./active-consultation-context";
 import { AssetGallery } from "./asset-gallery";
 import { DevicePreflight, type DeviceSelection } from "./device-preflight";
 import { FakeCallStage } from "./fake-call-stage";
-import { LiveKitCallStage } from "./livekit-call-stage";
+import { ConnectedLiveKitCallStage } from "./livekit-call-stage";
 import { ControlCustodyPanel } from "./control-custody-panel";
 import {
   ConsultationQueue,
   ConsultationQueueDrawer,
 } from "./consultation-queue";
 import { switchConsultation } from "./consultation-switch";
-
-type ConsultationRouteState = {
-  consultationSwitch?: {
-    callId: string;
-    connection: CallConnectionResponse["connection"];
-    devices: DeviceSelection;
-  };
-};
+import { ConsultationChat } from "./consultation-chat";
+import { useConsultationFullscreen } from "./use-consultation-fullscreen";
 
 export function ConsultationRoomPage() {
   const { id } = useParams();
@@ -51,22 +50,22 @@ export function ConsultationRoomPage() {
 }
 
 function ConsultationRoom({ id }: { id: string | undefined }) {
-  const location = useLocation();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const switchedSession = (location.state as ConsultationRouteState | null)
-    ?.consultationSwitch;
-  const initialSwitchedSession =
-    switchedSession?.callId === id ? switchedSession : null;
-  const [connection, setConnection] = useState<
-    CallConnectionResponse["connection"] | null
-  >(initialSwitchedSession?.connection ?? null);
-  const [devices, setDevices] = useState<DeviceSelection | null>(
-    initialSwitchedSession?.devices ?? null,
-  );
+  const active = useActiveConsultation();
+  const activeSession = active.session?.call.id === id ? active.session : null;
+  const connection = activeSession?.connection ?? null;
+  const devices = activeSession?.devices ?? null;
   const [captureMessage, setCaptureMessage] = useState<string | null>(null);
-  const [remoteEndDetected, setRemoteEndDetected] = useState(false);
   const [switchError, setSwitchError] = useState<string | null>(null);
+  const [railTab, setRailTab] = useState<"chat" | "evidence">("chat");
+  const [mobileChatOpen, setMobileChatOpen] = useState(false);
+  const {
+    targetRef: workspaceRef,
+    fullscreen: fullscreenActive,
+    fallbackFullscreen: fullscreenFallback,
+    toggleFullscreen,
+  } = useConsultationFullscreen<HTMLDivElement>();
   const call = useQuery({
     queryKey: ["call", id],
     queryFn: async () => (await api.get<Call>(`/calls/${id}`)).data,
@@ -98,25 +97,16 @@ function ConsultationRoom({ id }: { id: string | undefined }) {
       return { response, selection };
     },
     onSuccess: ({ response, selection }) => {
-      setConnection(response.connection);
-      setDevices(selection);
+      active.startSession({
+        call: response.call,
+        connection: response.connection,
+        devices: selection,
+      });
       queryClient.setQueryData(["call", id], response.call);
       void queryClient.invalidateQueries({
         queryKey: ["call-participants", id],
       });
       void queryClient.invalidateQueries({ queryKey: ["call-invitations"] });
-    },
-  });
-  const end = useMutation({
-    mutationFn: async () => (await api.post<Call>(`/calls/${id}/end`)).data,
-    onSuccess: (endedCall) => {
-      queryClient.setQueryData(["call", id], endedCall);
-      setConnection(null);
-      void queryClient.invalidateQueries({ queryKey: ["calls"] });
-      void queryClient.invalidateQueries({
-        queryKey: ["call-participants", id],
-      });
-      void queryClient.invalidateQueries({ queryKey: ["call-assets", id] });
     },
   });
   const switchCall = useMutation({
@@ -128,6 +118,11 @@ function ConsultationRoom({ id }: { id: string | undefined }) {
       return { entry, target, currentDevices };
     },
     onSuccess: ({ entry, target, currentDevices }) => {
+      active.startSession({
+        call: target.call,
+        connection: target.connection,
+        devices: currentDevices,
+      });
       void queryClient.invalidateQueries({ queryKey: ["consultation-queue"] });
       void queryClient.invalidateQueries({ queryKey: ["calls"] });
       void queryClient.invalidateQueries({ queryKey: ["call-invitations"] });
@@ -141,18 +136,11 @@ function ConsultationRoom({ id }: { id: string | undefined }) {
       void queryClient.invalidateQueries({
         queryKey: ["call-participants", entry.callId],
       });
-      navigate(`/calls/${entry.callId}/live`, {
-        state: {
-          consultationSwitch: {
-            callId: entry.callId,
-            connection: target.connection,
-            devices: currentDevices,
-          },
-        } satisfies ConsultationRouteState,
-      });
+      navigate(`/calls/${entry.callId}/live`);
     },
     onError: (error) => setSwitchError(apiErrorMessage(error)),
   });
+
   const capture = useMutation({
     mutationFn: async () => {
       if (!id || !connection)
@@ -287,28 +275,6 @@ function ConsultationRoom({ id }: { id: string | undefined }) {
     );
   }
 
-  if (remoteEndDetected) {
-    return (
-      <div
-        role="status"
-        className="mx-auto grid min-h-56 max-w-2xl place-items-center panel p-6 text-center"
-      >
-        <div>
-          <LoaderCircle
-            className="mx-auto animate-spin text-[#3f7ca6]"
-            size={26}
-          />
-          <h1 className="mt-3 text-xl font-medium text-[#173b57]">
-            Consultation ended
-          </h1>
-          <p className="mt-2 text-[12px] text-[#667987]">
-            Loading the final session details…
-          </p>
-        </div>
-      </div>
-    );
-  }
-
   if (!connection || !devices) {
     return (
       <div className="space-y-5">
@@ -374,8 +340,49 @@ function ConsultationRoom({ id }: { id: string | undefined }) {
       </Button>
     ) : null;
 
+  const terminate = active.canEndForEveryone
+    ? active.endSession
+    : active.leaveSession;
+  const endLabel = active.canEndForEveryone ? "End for everyone" : "Leave call";
+  const workspaceControls = (
+    <>
+      {captureControl}
+      {connection.provider === "livekit" && (
+        <Button
+          variant="secondary"
+          size="sm"
+          className="xl:hidden"
+          onClick={() => setMobileChatOpen(true)}
+        >
+          <MessageSquareText size={15} /> Chat
+          {active.unreadMessages > 0 && (
+            <span className="grid min-w-5 place-items-center rounded-full bg-[#d8b774] px-1 text-[9px] text-[#173b57]">
+              {active.unreadMessages > 99 ? "99+" : active.unreadMessages}
+            </span>
+          )}
+        </Button>
+      )}
+      <Button
+        variant="secondary"
+        size="sm"
+        aria-pressed={fullscreenActive}
+        onClick={() => void toggleFullscreen()}
+      >
+        {fullscreenActive ? <Minimize2 size={15} /> : <Maximize2 size={15} />}
+        {fullscreenActive ? "Exit fullscreen" : "Fullscreen"}
+      </Button>
+    </>
+  );
+
   return (
-    <div className="space-y-4">
+    <div
+      ref={workspaceRef}
+      className={cn(
+        "space-y-4 bg-[#f6f9fb]",
+        fullscreenActive && "min-h-screen overflow-y-auto p-4 sm:p-6",
+        fullscreenFallback && "fixed inset-0 z-50",
+      )}
+    >
       <header className="flex flex-col justify-between gap-3 border-b border-[#d7e1e8] pb-4 sm:flex-row sm:items-end">
         <div>
           <p className="equipment-label text-[#667987]">Live consultation</p>
@@ -408,38 +415,34 @@ function ConsultationRoom({ id }: { id: string | undefined }) {
       <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_340px]">
         <main className="min-w-0">
           {connection.provider === "livekit" ? (
-            <LiveKitCallStage
+            <ConnectedLiveKitCallStage
               key={id}
               call={call.data}
-              connection={connection}
-              devices={devices}
-              ending={end.isPending}
-              onRoomEnded={() => {
-                setRemoteEndDetected(true);
-                setConnection(null);
-                void call.refetch();
-              }}
-              onEnd={() => end.mutate()}
+              ending={active.ending}
+              endLabel={endLabel}
+              onRetry={active.retrySession}
+              onEnd={() => void terminate().catch(() => undefined)}
             >
-              {captureControl}
-            </LiveKitCallStage>
+              {workspaceControls}
+            </ConnectedLiveKitCallStage>
           ) : (
             <FakeCallStage
               key={id}
               call={call.data}
               participants={participants.data ?? []}
-              ending={end.isPending}
-              onEnd={() => end.mutate()}
+              ending={active.ending}
+              endLabel={endLabel}
+              onEnd={() => void terminate().catch(() => undefined)}
             >
-              {captureControl}
+              {workspaceControls}
             </FakeCallStage>
           )}
-          {(captureMessage || end.isError) && (
+          {(captureMessage || active.actionError || active.mediaError) && (
             <p
               role="status"
               className="mt-3 rounded-md border border-[#c7d5de] bg-white px-3 py-2 text-[11px] text-[#435d70]"
             >
-              {end.isError ? apiErrorMessage(end.error) : captureMessage}
+              {active.actionError || active.mediaError || captureMessage}
             </p>
           )}
         </main>
@@ -455,59 +458,129 @@ function ConsultationRoom({ id }: { id: string | undefined }) {
               }}
             />
           </div>
-          <div className="panel-label flex items-center justify-between">
-            Evidence rail
-            <span className="normal-case tracking-normal text-[#667987]">
-              {(assets.data ?? []).length} items
-            </span>
-          </div>
-          <div className="space-y-5 p-4">
-            <div className="grid grid-cols-3 gap-2">
-              <EvidenceFact
-                icon={Users}
-                label="People"
-                value={String(
-                  participants.data?.filter((item) => !item.leftAt).length ?? 0,
+          {connection.provider === "livekit" ? (
+            <div
+              role="tablist"
+              aria-label="Consultation details"
+              className="grid grid-cols-2 border-b border-[#d7e1e8] bg-[#f9fbfc] p-1"
+            >
+              <button
+                type="button"
+                role="tab"
+                aria-selected={railTab === "chat"}
+                onClick={() => setRailTab("chat")}
+                className={cn(
+                  "relative rounded-md px-3 py-2 text-[11px] font-medium",
+                  railTab === "chat"
+                    ? "bg-white text-[#173b57] shadow-sm ring-1 ring-[#d7e1e8]"
+                    : "text-[#667987] hover:text-[#173b57]",
                 )}
-              />
-              <EvidenceFact
-                icon={Clock3}
-                label="State"
-                value={call.data.status}
-              />
-              <EvidenceFact
-                icon={call.data.recordingMode === "full" ? Radio : ImageIcon}
-                label="Capture"
-                value={call.data.recordingMode}
-              />
+              >
+                Chat
+                {active.unreadMessages > 0 && railTab !== "chat" && (
+                  <span className="ml-1.5 rounded-full bg-[#d8b774] px-1.5 py-0.5 text-[9px] text-[#173b57]">
+                    {active.unreadMessages}
+                  </span>
+                )}
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={railTab === "evidence"}
+                onClick={() => setRailTab("evidence")}
+                className={cn(
+                  "rounded-md px-3 py-2 text-[11px] font-medium",
+                  railTab === "evidence"
+                    ? "bg-white text-[#173b57] shadow-sm ring-1 ring-[#d7e1e8]"
+                    : "text-[#667987] hover:text-[#173b57]",
+                )}
+              >
+                Evidence · {(assets.data ?? []).length}
+              </button>
             </div>
-            <div className="border-t border-[#e1e8ed] pt-4">
-              <ControlCustodyPanel
-                callId={id!}
-                participants={participants.data ?? []}
-                onCapture={() => capture.mutate()}
-              />
+          ) : (
+            <div className="panel-label flex items-center justify-between">
+              Evidence rail
+              <span className="normal-case tracking-normal text-[#667987]">
+                {(assets.data ?? []).length} items
+              </span>
             </div>
-            <div className="border-t border-[#e1e8ed] pt-4">
-              <div className="mb-3 flex items-center justify-between">
-                <h2 className="text-[13px] font-medium text-[#173b57]">
-                  Captured evidence
-                </h2>
-                {capture.isSuccess && (
-                  <CheckCircle2 size={15} className="text-[#4f8795]" />
+          )}
+          {railTab === "chat" && connection.provider === "livekit" ? (
+            <ConsultationChat />
+          ) : (
+            <div className="space-y-5 p-4">
+              <div className="grid grid-cols-3 gap-2">
+                <EvidenceFact
+                  icon={Users}
+                  label="People"
+                  value={String(
+                    participants.data?.filter((item) => !item.leftAt).length ?? 0,
+                  )}
+                />
+                <EvidenceFact
+                  icon={Clock3}
+                  label="State"
+                  value={call.data.status}
+                />
+                <EvidenceFact
+                  icon={call.data.recordingMode === "full" ? Radio : ImageIcon}
+                  label="Capture"
+                  value={call.data.recordingMode}
+                />
+              </div>
+              <div className="border-t border-[#e1e8ed] pt-4">
+                <ControlCustodyPanel
+                  callId={id!}
+                  participants={participants.data ?? []}
+                  onCapture={() => capture.mutate()}
+                />
+              </div>
+              <div className="border-t border-[#e1e8ed] pt-4">
+                <div className="mb-3 flex items-center justify-between">
+                  <h2 className="text-[13px] font-medium text-[#173b57]">
+                    Captured evidence
+                  </h2>
+                  {capture.isSuccess && (
+                    <CheckCircle2 size={15} className="text-[#4f8795]" />
+                  )}
+                </div>
+                {assets.isPending ? (
+                  <LoadingState />
+                ) : assets.isError ? (
+                  <ErrorState onRetry={() => void assets.refetch()} />
+                ) : (
+                  <AssetGallery assets={assets.data ?? []} />
                 )}
               </div>
-              {assets.isPending ? (
-                <LoadingState />
-              ) : assets.isError ? (
-                <ErrorState onRetry={() => void assets.refetch()} />
-              ) : (
-                <AssetGallery assets={assets.data ?? []} />
-              )}
             </div>
-          </div>
+          )}
         </aside>
       </div>
+
+      {mobileChatOpen && connection.provider === "livekit" && (
+        <div className="fixed inset-0 z-[70] flex items-end bg-[#173b57]/45 xl:hidden">
+          <div className="max-h-[88vh] w-full overflow-hidden rounded-t-xl border border-[#c7d5de] bg-white shadow-[0_-24px_70px_rgba(17,47,67,.24)]">
+            <div className="flex items-center justify-between border-b border-[#d7e1e8] px-4 py-3">
+              <div>
+                <p className="text-[14px] font-medium text-[#173b57]">Call chat</p>
+                <p className="mt-0.5 text-[10px] text-[#667987]">
+                  Everyone currently in the consultation
+                </p>
+              </div>
+              <Button
+                size="icon"
+                variant="quiet"
+                aria-label="Close call chat"
+                onClick={() => setMobileChatOpen(false)}
+              >
+                <X size={17} />
+              </Button>
+            </div>
+            <ConsultationChat compact />
+          </div>
+        </div>
+      )}
     </div>
   );
 }

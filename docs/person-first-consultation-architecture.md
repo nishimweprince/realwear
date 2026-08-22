@@ -8,7 +8,7 @@
 - A **Contact** is the organization’s operational record for a real person. Groups, external references, phone/email, devices, and business metadata belong here. A contact may exist without portal access.
 - A **Device** is an independently authenticated endpoint. Pairing, capability, presence, revocation, hardware profile, and device tokens belong here. It is not a user account.
 
-The entities are connected, not collapsed. `Contact.linkedUserId` is an optional, tenant-scoped one-to-one identity bridge. Linking does not grant access and unlinking does not revoke a user. A device remains assigned to one contact in this incremental model; all consultation code reads that ownership through the target resolver so a future time-bounded `DeviceAssignment` can replace it without changing call APIs.
+The entities are connected, not collapsed. `Contact.linkedUserId` is an optional, tenant-scoped one-to-one identity bridge. Linking does not grant access and unlinking does not revoke a user. A device remains assigned to one contact in this incremental model, but assignment does not make the device the same authenticated principal as the linked user or another assigned device. All consultation code reads that ownership through the target resolver so a future time-bounded `DeviceAssignment` can replace it without changing call APIs.
 
 ## Consultation mapping
 
@@ -27,6 +27,8 @@ selection (person/group/advanced device)
 ```
 
 The web picker does not assemble joins across `/users`, `/contacts`, `/groups`, and `/devices`. `GET /calls/targets` returns a bounded, tenant-scoped projection with availability, route labels, and an explicit unavailable reason. `POST /calls/preview` expands groups, resolves identity links, rejects self and cross-tenant targets, deduplicates the same person reached through multiple selections, and returns the logical-invitee and route counts. `POST /calls` re-runs the same resolver in the transaction boundary; the preview is explanatory, not authorization.
+
+Self-exclusion applies to the exact authenticated route, not the entire contact. A portal host excludes only their own `user:{id}` route, so a separately authenticated device assigned to their linked contact remains callable. A device host excludes only its own `device:{id}` route, so the linked portal account and other devices assigned to the same contact remain callable. Person and group selections filter the host route before invitation creation; if no route remains, the target reports `No other callable endpoint`. The contact still becomes one logical `CallInvitee`, and the first accepted delivery continues to supersede its sibling routes.
 
 Callability is credential and policy based:
 

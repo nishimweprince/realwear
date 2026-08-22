@@ -72,6 +72,7 @@ export interface MediaProvider {
     role: MediaRole;
     canPublish: boolean;
     canSubscribe: boolean;
+    canPublishData: boolean;
   }): Promise<JoinToken>;
   startRecording(
     roomName: string,

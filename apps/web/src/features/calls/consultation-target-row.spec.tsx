@@ -72,4 +72,34 @@ describe("ConsultationTargetRow", () => {
     fireEvent.click(screen.getByRole("button"));
     expect(toggle).not.toHaveBeenCalled();
   });
+
+  it("keeps another device on the host's assigned person selectable", () => {
+    const toggle = vi.fn();
+    render(
+      <ConsultationTargetRow
+        target={{
+          ...person,
+          detail: "1 other route · 1 online",
+          routes: [
+            {
+              type: "device",
+              id: "device-2",
+              label: "Jordan's separate Navigator",
+              availability: "online",
+              recommended: true,
+            },
+          ],
+        }}
+        onToggle={toggle}
+        onToggleRoute={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByText("1 other route · 1 online")).toBeVisible();
+    expect(screen.queryByText("Jordan Lee · Portal")).toBeNull();
+    const target = screen.getByRole("button");
+    expect(target).toBeEnabled();
+    fireEvent.click(target);
+    expect(toggle).toHaveBeenCalledOnce();
+  });
 });

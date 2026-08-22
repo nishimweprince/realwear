@@ -1043,7 +1043,10 @@ describe('Consultation platform vertical slice (e2e)', () => {
   it('derives readiness from callable credentials instead of registered device counts', async () => {
     const contact = await authenticated(summit)
       .post('/api/v1/contacts')
-      .send({ displayName: 'Summit Readiness Wearer' })
+      .send({
+        displayName: 'Summit Readiness Wearer',
+        linkedUserId: summit.id,
+      })
       .expect(201);
     const device = await authenticated(summit)
       .post('/api/v1/devices')
@@ -1102,7 +1105,7 @@ describe('Consultation platform vertical slice (e2e)', () => {
       );
   });
 
-  it('links workspace and directory identities without duplicate or self invitations', async () => {
+  it('filters only the exact host route from linked people and devices', async () => {
     await authenticated(operator)
       .post('/api/v1/contacts')
       .send({
@@ -1161,7 +1164,7 @@ describe('Consultation platform vertical slice (e2e)', () => {
         expect(body[0]).toMatchObject({
           key: `contact:${linked.body.id}`,
           selectable: false,
-          unavailableReason: 'This is the current host',
+          unavailableReason: 'No other callable endpoint',
           routes: [],
         }),
       );
@@ -1176,6 +1179,245 @@ describe('Consultation platform vertical slice (e2e)', () => {
         targets: [{ key: `contact:${linked.body.id}` }],
       })
       .expect(400);
+
+    const group = await authenticated(operator)
+      .post('/api/v1/contact-groups')
+      .send({ name: 'Northstar Same Person Routes' })
+      .expect(201);
+    await authenticated(operator)
+      .put(`/api/v1/contact-groups/${group.body.id}/members`)
+      .send({ contactIds: [linked.body.id] })
+      .expect(200);
+    await authenticated(northstar)
+      .get('/api/v1/calls/targets?search=Same%20Person%20Routes')
+      .expect(200)
+      .expect(({ body }) =>
+        expect(body[0]).toMatchObject({
+          key: `group:${group.body.id}`,
+          selectable: false,
+          reachableMemberCount: 0,
+          unavailableReason: 'No other callable endpoint',
+        }),
+      );
+    await authenticated(northstar)
+      .post('/api/v1/calls/preview')
+      .send({
+        agenda: 'Reject a group containing only the host route',
+        mode: 'audio',
+        recordingMode: 'off',
+        consentAcknowledged: false,
+        targets: [{ key: `group:${group.body.id}` }],
+      })
+      .expect(400)
+      .expect(({ body }) =>
+        expect(body.error.message).toContain('no other callable endpoint'),
+      );
+
+    const devices = [] as Array<{
+      id: string;
+      accessToken: string;
+      label: string;
+    }>;
+    for (const [label, identifier] of [
+      ['Northstar Linked Navigator', 'RW-NORTHSTAR-LINKED-001'],
+      ['Northstar Linked Tablet', 'WEB-NORTHSTAR-LINKED-002'],
+    ] as const) {
+      const device = await authenticated(operator)
+        .post('/api/v1/devices')
+        .send({
+          contactId: linked.body.id,
+          label,
+          type: identifier.startsWith('RW-') ? 'realwear' : 'web',
+          identifier,
+        })
+        .expect(201);
+      const code = await authenticated(operator)
+        .post(`/api/v1/devices/${device.body.id}/provisioning-codes`)
+        .send({})
+        .expect(201);
+      const paired = await request(app.getHttpServer())
+        .post('/api/v1/device-auth/pair')
+        .send({
+          organizationSlug: 'northstar-test',
+          identifier,
+          code: code.body.code,
+        })
+        .expect(201);
+      devices.push({
+        id: device.body.id,
+        accessToken: paired.body.accessToken,
+        label,
+      });
+    }
+
+    const targets = await authenticated(northstar)
+      .get(
+        '/api/v1/calls/targets?search=Northstar%20Account&includeDevices=true',
+      )
+      .expect(200);
+    const personTarget = targets.body.find(
+      (target: { key: string }) => target.key === `contact:${linked.body.id}`,
+    );
+    expect(personTarget).toMatchObject({
+      selectable: true,
+      detail: '2 other routes · offline or portal',
+      routes: expect.arrayContaining([
+        expect.objectContaining({ type: 'device', id: devices[0].id }),
+        expect.objectContaining({ type: 'device', id: devices[1].id }),
+      ]),
+    });
+    expect(
+      personTarget.routes.some(
+        (route: { type: string; id: string }) =>
+          route.type === 'user' && route.id === northstar.id,
+      ),
+    ).toBe(false);
+    for (const device of devices) {
+      expect(
+        targets.body.find(
+          (target: { key: string }) => target.key === `device:${device.id}`,
+        ),
+      ).toMatchObject({ selectable: true, unavailableReason: null });
+    }
+
+    await authenticated(northstar)
+      .post('/api/v1/calls/preview')
+      .send({
+        agenda: 'Reject a client-supplied host route',
+        mode: 'audio',
+        recordingMode: 'off',
+        consentAcknowledged: false,
+        targets: [
+          {
+            key: `contact:${linked.body.id}`,
+            routeIds: [northstar.id],
+          },
+        ],
+      })
+      .expect(400)
+      .expect(({ body }) =>
+        expect(body.error.message).toContain('no selected callable endpoint'),
+      );
+
+    await authenticated(northstar)
+      .get('/api/v1/calls/targets?search=Same%20Person%20Routes')
+      .expect(200)
+      .expect(({ body }) =>
+        expect(body[0]).toMatchObject({
+          key: `group:${group.body.id}`,
+          selectable: true,
+          reachableMemberCount: 1,
+        }),
+      );
+    await authenticated(northstar)
+      .post('/api/v1/calls/preview')
+      .send({
+        agenda: 'Resolve group routes without the host account',
+        mode: 'audio',
+        recordingMode: 'off',
+        consentAcknowledged: false,
+        targets: [{ key: `group:${group.body.id}` }],
+      })
+      .expect(201)
+      .expect(({ body }) => {
+        expect(body).toMatchObject({
+          logicalInviteeCount: 1,
+          deliveryCount: 2,
+        });
+        expect(body.invitees[0].routes).toEqual(
+          expect.arrayContaining([
+            expect.objectContaining({ id: devices[0].id, type: 'device' }),
+            expect.objectContaining({ id: devices[1].id, type: 'device' }),
+          ]),
+        );
+      });
+
+    const portalCall = await authenticated(northstar)
+      .post('/api/v1/calls')
+      .send({
+        agenda: 'Call a separately authenticated assigned device',
+        mode: 'audio',
+        recordingMode: 'off',
+        consentAcknowledged: false,
+        targets: [{ key: `device:${devices[0].id}` }],
+      })
+      .expect(201);
+    expect(portalCall.body.call.initiatedByUserId).toBe(northstar.id);
+    const database = app.get(DataSource);
+    expect(
+      await database.getRepository(CallInvitation).find({
+        where: { callId: portalCall.body.call.id },
+      }),
+    ).toEqual([
+      expect.objectContaining({
+        invitedUserId: null,
+        invitedDeviceId: devices[0].id,
+      }),
+    ]);
+    await deviceAuthenticated(devices[0].accessToken)
+      .get('/api/v1/device/calls/invitations')
+      .expect(200)
+      .expect(({ body }) =>
+        expect(body).toEqual(
+          expect.arrayContaining([
+            expect.objectContaining({ callId: portalCall.body.call.id }),
+          ]),
+        ),
+      );
+    await authenticated(northstar)
+      .post(`/api/v1/calls/${portalCall.body.call.id}/end`)
+      .expect(201);
+
+    await deviceAuthenticated(devices[0].accessToken)
+      .post('/api/v1/device/calls')
+      .send({
+        agenda: 'Reject the exact initiating device',
+        mode: 'audio',
+        targets: [{ key: `device:${devices[0].id}` }],
+      })
+      .expect(400);
+    const deviceCall = await deviceAuthenticated(devices[0].accessToken)
+      .post('/api/v1/device/calls')
+      .send({
+        agenda: 'Reach the other routes assigned to this person',
+        mode: 'audio',
+        targets: [{ key: `contact:${linked.body.id}` }],
+      })
+      .expect(201);
+    const deviceDeliveries = await database
+      .getRepository(CallInvitation)
+      .find({ where: { callId: deviceCall.body.call.id } });
+    expect(deviceDeliveries).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          invitedUserId: northstar.id,
+          invitedDeviceId: null,
+        }),
+        expect.objectContaining({
+          invitedUserId: null,
+          invitedDeviceId: devices[1].id,
+        }),
+      ]),
+    );
+    expect(
+      deviceDeliveries.some(
+        (delivery) => delivery.invitedDeviceId === devices[0].id,
+      ),
+    ).toBe(false);
+    expect(
+      await database.getRepository(CallInvitee).count({
+        where: { callId: deviceCall.body.call.id },
+      }),
+    ).toBe(1);
+    await deviceAuthenticated(devices[0].accessToken)
+      .post(`/api/v1/device/calls/${deviceCall.body.call.id}/leave`)
+      .expect(201);
+
+    for (const device of devices) {
+      await authenticated(operator)
+        .delete(`/api/v1/devices/${device.id}`)
+        .expect(204);
+    }
 
     await authenticated(operator)
       .delete(`/api/v1/contacts/${linked.body.id}`)

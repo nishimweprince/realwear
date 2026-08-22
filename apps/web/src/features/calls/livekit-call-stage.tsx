@@ -15,6 +15,7 @@ import {
   Image as ImageIcon,
   Mic,
   MicOff,
+  MonitorUp,
   PhoneOff,
   Radio,
   RefreshCw,
@@ -88,10 +89,39 @@ interface LiveKitCallStageProps {
   children?: ReactNode;
 }
 
+type ConnectedLiveKitCallStageProps = Omit<
+  LiveKitCallStageProps,
+  "connection" | "devices" | "onRoomEnded"
+> & {
+  retryCount?: number;
+  onRetry: () => void;
+};
+
 export function LiveKitCallStage(props: LiveKitCallStageProps) {
   return (
     <LiveKitStageErrorBoundary key={props.connection.token}>
       <LiveKitRoomStage {...props} />
+    </LiveKitStageErrorBoundary>
+  );
+}
+
+export function ConnectedLiveKitCallStage({
+  retryCount = 0,
+  onRetry,
+  ...props
+}: ConnectedLiveKitCallStageProps) {
+  return (
+    <LiveKitStageErrorBoundary>
+      <LiveRoomContents
+        call={props.call}
+        onEnd={props.onEnd}
+        ending={props.ending}
+        endLabel={props.endLabel ?? "End for everyone"}
+        retryCount={retryCount}
+        onRetry={onRetry}
+      >
+        {props.children}
+      </LiveRoomContents>
     </LiveKitStageErrorBoundary>
   );
 }
@@ -194,14 +224,29 @@ export function LiveRoomContents({
   const participants = useParticipants();
   const tracks = useTracks([
     { source: Track.Source.Camera, withPlaceholder: true },
+    { source: Track.Source.ScreenShare, withPlaceholder: false },
   ]);
-  const { localParticipant, isMicrophoneEnabled, isCameraEnabled } =
-    useLocalParticipant();
+  const {
+    localParticipant,
+    isMicrophoneEnabled,
+    isCameraEnabled,
+    isScreenShareEnabled,
+  } = useLocalParticipant();
   const { quality } = useConnectionQualityIndicator({
     participant: localParticipant,
   });
   const connected = connectionState === ConnectionState.Connected;
   const reconnecting = connectionState === ConnectionState.Reconnecting;
+  const [mediaError, setMediaError] = useState<string | null>(null);
+  const screenShareSupported = Boolean(
+    navigator.mediaDevices?.getDisplayMedia,
+  );
+  const screenShares = tracks.filter(
+    (trackRef) => trackRef.source === Track.Source.ScreenShare,
+  );
+  const cameraTracks = tracks.filter(
+    (trackRef) => trackRef.source === Track.Source.Camera,
+  );
   const participantNames = participants.map(
     (participant) =>
       participant.name ?? participant.identity.replace(/^(user|device):/, ""),
@@ -309,44 +354,43 @@ export function LiveRoomContents({
             </div>
           </div>
         ) : (
-          <div
-            className={cn(
-              "grid min-h-[290px] gap-3",
-              tracks.length > 1 ? "md:grid-cols-2" : "grid-cols-1",
-            )}
-          >
-            {tracks.map((trackRef) => (
+          <div className="min-h-[290px] space-y-3">
+            {screenShares.length > 0 && (
               <div
-                key={`${trackRef.participant.identity}-${trackRef.source}`}
-                className="relative grid min-h-[260px] place-items-center overflow-hidden rounded-lg bg-[#173b57] ring-1 ring-white/10"
-              >
-                {isTrackReference(trackRef) ? (
-                  <VideoTrack
-                    trackRef={trackRef}
-                    data-consultation-video="true"
-                    className="absolute inset-0 size-full object-cover"
-                  />
-                ) : (
-                  <div className="text-center text-white">
-                    <div className="mx-auto grid size-16 place-items-center rounded-full bg-[#2b6083] text-xl ring-1 ring-[#668ba3]">
-                      {initials(
-                        trackRef.participant.name ??
-                          trackRef.participant.identity,
-                        "",
-                      )}
-                    </div>
-                    <p className="mt-3 text-[12px] text-[#c2d1db]">
-                      Camera is off
-                    </p>
-                  </div>
+                className={cn(
+                  "grid gap-3",
+                  screenShares.length > 1 && "md:grid-cols-2",
                 )}
-                <span className="absolute bottom-3 left-3 rounded-full bg-[#112f43]/80 px-2.5 py-1 text-[10px] text-white backdrop-blur-sm">
-                  {trackRef.participant.name ?? trackRef.participant.identity}
-                  {trackRef.participant.identity ===
-                    localParticipant.identity && " · You"}
-                </span>
+              >
+                {screenShares.map((trackRef) => (
+                  <MediaTile
+                    key={`${trackRef.participant.identity}-${trackRef.source}`}
+                    trackRef={trackRef}
+                    localIdentity={localParticipant.identity}
+                    featured
+                  />
+                ))}
               </div>
-            ))}
+            )}
+            <div
+              className={cn(
+                "grid gap-3",
+                screenShares.length > 0
+                  ? "grid-cols-2 lg:grid-cols-3"
+                  : cameraTracks.length > 1
+                    ? "md:grid-cols-2"
+                    : "grid-cols-1",
+              )}
+            >
+              {cameraTracks.map((trackRef) => (
+                <MediaTile
+                  key={`${trackRef.participant.identity}-${trackRef.source}`}
+                  trackRef={trackRef}
+                  localIdentity={localParticipant.identity}
+                  compact={screenShares.length > 0}
+                />
+              ))}
+            </div>
             {tracks.length === 0 && (
               <div className="grid min-h-[290px] place-items-center rounded-lg bg-[#173b57] text-center text-[#c2d1db] ring-1 ring-white/10">
                 <div>
@@ -360,6 +404,14 @@ export function LiveRoomContents({
           </div>
         )}
       </div>
+      {mediaError && (
+        <p
+          role="alert"
+          className="mt-2 rounded-md border border-[#e3c9c9] bg-[#fbf1f1] px-3 py-2 text-[11px] text-[#874343]"
+        >
+          {mediaError}
+        </p>
+      )}
       <div className="sticky bottom-3 z-20 mt-3 flex flex-wrap items-center justify-center gap-2 rounded-xl border border-[#c7d5de] bg-white/95 p-2 shadow-[0_14px_38px_rgba(23,59,87,.14)] backdrop-blur-sm">
         <Button
           variant={isMicrophoneEnabled ? "secondary" : "danger"}
@@ -383,6 +435,35 @@ export function LiveRoomContents({
             {isCameraEnabled ? "Camera off" : "Camera on"}
           </Button>
         )}
+        <Button
+          variant={isScreenShareEnabled ? "primary" : "secondary"}
+          size="sm"
+          aria-pressed={isScreenShareEnabled}
+          disabled={!screenShareSupported || !connected}
+          title={
+            screenShareSupported
+              ? undefined
+              : "Screen sharing is not supported by this browser"
+          }
+          onClick={() => {
+            setMediaError(null);
+            void localParticipant
+              .setScreenShareEnabled(!isScreenShareEnabled)
+              .catch((error: unknown) => {
+                const name = error instanceof Error ? error.name : "";
+                setMediaError(
+                  name === "NotAllowedError"
+                    ? "Screen sharing was not started. Choose a screen or allow access to continue."
+                    : error instanceof Error
+                      ? error.message
+                      : "Screen sharing could not be changed.",
+                );
+              });
+          }}
+        >
+          <MonitorUp size={15} />
+          {isScreenShareEnabled ? "Stop sharing" : "Share screen"}
+        </Button>
         {children}
         <span className="mx-1 hidden h-6 w-px bg-[#d7e1e8] sm:block" />
         <Button variant="danger" size="sm" disabled={ending} onClick={onEnd}>
@@ -399,6 +480,54 @@ export function LiveRoomContents({
         ) : null}
       </div>
     </>
+  );
+}
+
+function MediaTile({
+  trackRef,
+  localIdentity,
+  featured = false,
+  compact = false,
+}: {
+  trackRef: ReturnType<typeof useTracks>[number];
+  localIdentity: string;
+  featured?: boolean;
+  compact?: boolean;
+}) {
+  const isScreen = trackRef.source === Track.Source.ScreenShare;
+  return (
+    <div
+      className={cn(
+        "relative grid place-items-center overflow-hidden rounded-lg bg-[#173b57] ring-1 ring-white/10",
+        featured ? "min-h-[360px]" : compact ? "min-h-32" : "min-h-[260px]",
+      )}
+    >
+      {isTrackReference(trackRef) ? (
+        <VideoTrack
+          trackRef={trackRef}
+          data-consultation-video={isScreen ? undefined : "true"}
+          className={cn(
+            "absolute inset-0 size-full",
+            isScreen ? "object-contain" : "object-cover",
+          )}
+        />
+      ) : (
+        <div className="text-center text-white">
+          <div className="mx-auto grid size-16 place-items-center rounded-full bg-[#2b6083] text-xl ring-1 ring-[#668ba3]">
+            {initials(
+              trackRef.participant.name ?? trackRef.participant.identity,
+              "",
+            )}
+          </div>
+          <p className="mt-3 text-[12px] text-[#c2d1db]">Camera is off</p>
+        </div>
+      )}
+      <span className="absolute bottom-3 left-3 rounded-full bg-[#112f43]/80 px-2.5 py-1 text-[10px] text-white backdrop-blur-sm">
+        {trackRef.participant.name ?? trackRef.participant.identity}
+        {trackRef.participant.identity === localIdentity && " · You"}
+        {isScreen && " · Screen"}
+      </span>
+    </div>
   );
 }
 

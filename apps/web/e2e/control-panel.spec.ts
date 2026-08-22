@@ -173,6 +173,26 @@ test("two portal users complete a consultation through the fake provider boundar
       fullPage: true,
     });
 
+    await admin.getByRole("link", { name: "People" }).click();
+    const activeConsultation = admin.getByRole("complementary", {
+      name: "Active consultation",
+    });
+    await expect(activeConsultation).toBeVisible();
+    await expect(
+      activeConsultation.getByText("Inspect pump seal alignment"),
+    ).toBeVisible();
+    await activeConsultation.getByRole("button", { name: "Return" }).click();
+    await expect(admin).toHaveURL(new RegExp(`/calls/${firstCallId}/live`));
+    await expect(
+      admin.getByText("Fake media provider connected"),
+    ).toBeVisible();
+
+    await admin.getByRole("button", { name: "Fullscreen" }).click();
+    await expect(
+      admin.getByRole("button", { name: "Exit fullscreen" }),
+    ).toBeVisible();
+    await admin.getByRole("button", { name: "Exit fullscreen" }).click();
+
     const headers = { Authorization: `Bearer ${adminSession.accessToken}` };
     const usersResponse = await request.get(`${apiOrigin}/users`, { headers });
     const users = (await usersResponse.json()) as {

@@ -18,6 +18,7 @@ import { useState } from "react";
 import { cn, initials } from "../../lib/utils";
 import { useAuth } from "../../features/auth/auth-context";
 import { InvitationCenter } from "../../features/calls/invitation-center";
+import { ActiveConsultationDock } from "../../features/calls/active-consultation-dock";
 import { Button } from "../ui/button";
 
 type NavLeaf = {
@@ -317,6 +318,7 @@ export function AppShell() {
           <Outlet />
         </div>
       </main>
+      <ActiveConsultationDock />
     </div>
   );
 }

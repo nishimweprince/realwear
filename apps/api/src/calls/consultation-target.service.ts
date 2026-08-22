@@ -76,14 +76,7 @@ export class ConsultationTargetService {
     const results: ConsultationTarget[] = [];
 
     for (const contact of contacts) {
-      const isSelf = this.isSelf(contact, initiator);
-      results.push(
-        isSelf
-          ? this.unavailableSelfTarget(
-              this.contactTarget(contact, credentialMap),
-            )
-          : this.contactTarget(contact, credentialMap),
-      );
+      results.push(this.contactTarget(contact, credentialMap, initiator));
     }
     for (const user of users) {
       if (contactsByLinkedUser.has(user.id)) continue;
@@ -108,15 +101,13 @@ export class ConsultationTargetService {
       });
     }
     for (const group of groups) {
-      const memberTargets = group.members.map((member) => {
-        const contact = member as ContactGraph;
-        return this.isSelf(contact, initiator)
-          ? this.unavailableSelfTarget(
-              this.contactTarget(contact, credentialMap),
-            )
-          : this.contactTarget(contact, credentialMap);
-      });
+      const memberTargets = group.members.map((member) =>
+        this.contactTarget(member as ContactGraph, credentialMap, initiator),
+      );
       const reachable = memberTargets.filter((target) => target.selectable);
+      const excludedInitiator = memberTargets.some(
+        (target) => target.unavailableReason === 'No other callable endpoint',
+      );
       results.push({
         key: `group:${group.id}`,
         sourceType: 'group',
@@ -133,7 +124,9 @@ export class ConsultationTargetService {
         selectable: reachable.length > 0,
         unavailableReason:
           reachable.length === 0
-            ? 'No group member has a callable endpoint'
+            ? excludedInitiator
+              ? 'No other callable endpoint'
+              : 'No group member has a callable endpoint'
             : null,
         routes: [],
         memberCount: memberTargets.length,
@@ -162,9 +155,8 @@ export class ConsultationTargetService {
             routes: route ? [route] : [],
           };
           results.push(
-            this.isSelf(contact, initiator) ||
-              (initiator?.type === 'device' && initiator.id === device.id)
-              ? this.unavailableSelfTarget(target)
+            initiator?.type === 'device' && initiator.id === device.id
+              ? this.unavailableCurrentHostTarget(target)
               : target,
           );
         }
@@ -261,29 +253,36 @@ export class ConsultationTargetService {
       contact: ContactGraph,
       selection: ConsultationTargetSelection,
       fromGroup: boolean,
-    ) => {
-      if (
-        (initiator.type === 'user' && contact.linkedUserId === initiator.id) ||
-        (initiator.type === 'device' && contact.id === initiator.contactId)
-      ) {
-        if (!fromGroup)
-          throw new BadRequestException('The host cannot invite themselves');
-        return false;
-      }
-      const routes = this.contactRoutes(contact, credentialMap).filter(
-        (route) =>
-          selection.routeIds?.length
-            ? selection.routeIds.includes(route.id)
-            : true,
+    ): 'added' | 'initiator-only' | 'unavailable' => {
+      const allRoutes = this.contactRoutes(contact, credentialMap);
+      const otherRoutes = this.withoutInitiatorRoute(allRoutes, initiator);
+      const routes = otherRoutes.filter((route) =>
+        selection.routeIds?.length
+          ? selection.routeIds.includes(route.id)
+          : true,
       );
       if (routes.length === 0) {
+        const hasOnlyInitiatorRoute =
+          allRoutes.length > 0 && otherRoutes.length === 0;
         if (!fromGroup) {
+          if (hasOnlyInitiatorRoute) {
+            throw new BadRequestException(
+              `${contact.displayName} has no other callable endpoint`,
+            );
+          }
+          if (selection.routeIds?.length) {
+            throw new BadRequestException(
+              `${contact.displayName} has no selected callable endpoint`,
+            );
+          }
           throw new BadRequestException(
             `${contact.displayName} does not have a callable endpoint`,
           );
         }
-        warnings.push(`${contact.displayName} has no callable endpoint`);
-        return false;
+        if (!hasOnlyInitiatorRoute) {
+          warnings.push(`${contact.displayName} has no callable endpoint`);
+        }
+        return hasOnlyInitiatorRoute ? 'initiator-only' : 'unavailable';
       }
       this.mergeInvitee(invitees, {
         identityKey: `contact:${contact.id}`,
@@ -292,7 +291,7 @@ export class ConsultationTargetService {
         displayName: contact.displayName,
         routes,
       });
-      return true;
+      return 'added';
     };
 
     for (const selection of parsed) {
@@ -301,12 +300,17 @@ export class ConsultationTargetService {
       } else if (selection.type === 'group') {
         const group = groups.find((item) => item.id === selection.id)!;
         let reachableMembers = 0;
+        let initiatorOnlyMembers = 0;
         for (const member of group.members as ContactGraph[]) {
-          if (addContact(member, selection, true)) reachableMembers += 1;
+          const resolution = addContact(member, selection, true);
+          if (resolution === 'added') reachableMembers += 1;
+          if (resolution === 'initiator-only') initiatorOnlyMembers += 1;
         }
         if (reachableMembers === 0) {
           throw new BadRequestException(
-            `${group.name} has no reachable members`,
+            initiatorOnlyMembers > 0
+              ? `${group.name} has no other callable endpoint`
+              : `${group.name} has no reachable members`,
           );
         }
       } else if (selection.type === 'user') {
@@ -379,9 +383,6 @@ export class ConsultationTargetService {
       organizationId,
       contacts.flatMap((contact) => contact.devices.map((device) => device.id)),
     );
-    const callableContacts = contacts.filter(
-      (contact) => this.contactRoutes(contact, credentials).length > 0,
-    );
     const linkedUserIds = new Set(
       contacts.flatMap((contact) =>
         contact.linkedUserId ? [contact.linkedUserId] : [],
@@ -396,27 +397,43 @@ export class ConsultationTargetService {
           ),
         ),
     );
+    const callableContacts = contacts.filter((contact) =>
+      potentialHosts.some(
+        (host) =>
+          this.withoutInitiatorRoute(this.contactRoutes(contact, credentials), {
+            type: 'user',
+            id: host.id,
+          }).length > 0,
+      ),
+    );
     const standaloneUsers = users.filter(
       (user) =>
         !linkedUserIds.has(user.id) &&
         Boolean(this.userRoute(user)) &&
         potentialHosts.some((host) => host.id !== user.id),
     );
-    const callableForSomeHost = callableContacts.filter((contact) =>
-      potentialHosts.some((host) => host.id !== contact.linkedUserId),
-    );
-    return callableForSomeHost.length + standaloneUsers.length;
+    return callableContacts.length + standaloneUsers.length;
   }
 
-  private isSelf(contact: ContactGraph, initiator?: TargetPrincipal) {
+  private isInitiatorRoute(
+    route: ConsultationRoute,
+    initiator?: TargetPrincipal,
+  ) {
     return Boolean(
-      initiator &&
-      ((initiator.type === 'user' && contact.linkedUserId === initiator.id) ||
-        (initiator.type === 'device' && contact.id === initiator.contactId)),
+      initiator && route.type === initiator.type && route.id === initiator.id,
     );
   }
 
-  private unavailableSelfTarget(
+  private withoutInitiatorRoute(
+    routes: ConsultationRoute[],
+    initiator?: TargetPrincipal,
+  ) {
+    return routes
+      .filter((route) => !this.isInitiatorRoute(route, initiator))
+      .map((route, index) => ({ ...route, recommended: index === 0 }));
+  }
+
+  private unavailableCurrentHostTarget(
     target: ConsultationTarget,
   ): ConsultationTarget {
     return {
@@ -431,8 +448,11 @@ export class ConsultationTargetService {
   private contactTarget(
     contact: ContactGraph,
     credentials: Map<string, DeviceCredential>,
+    initiator?: TargetPrincipal,
   ): ConsultationTarget {
-    const routes = this.contactRoutes(contact, credentials);
+    const allRoutes = this.contactRoutes(contact, credentials);
+    const routes = this.withoutInitiatorRoute(allRoutes, initiator);
+    const excludedInitiator = routes.length < allRoutes.length;
     const online = routes.filter(
       (route) => route.availability === 'online',
     ).length;
@@ -444,10 +464,12 @@ export class ConsultationTargetService {
       displayName: contact.displayName,
       detail:
         routes.length === 0
-          ? 'No callable endpoint'
-          : `${routes.length} route${routes.length === 1 ? '' : 's'} · ${
-              online ? `${online} online` : 'offline or portal'
-            }`,
+          ? excludedInitiator
+            ? 'No other callable endpoint'
+            : 'No callable endpoint'
+          : `${routes.length}${excludedInitiator ? ' other' : ''} route${
+              routes.length === 1 ? '' : 's'
+            } · ${online ? `${online} online` : 'offline or portal'}`,
       availability: online
         ? 'online'
         : routes.some((route) => route.type === 'user')
@@ -458,7 +480,9 @@ export class ConsultationTargetService {
       selectable: routes.length > 0,
       unavailableReason: routes.length
         ? null
-        : 'No provisioned user or device route',
+        : excludedInitiator
+          ? 'No other callable endpoint'
+          : 'No provisioned user or device route',
       routes,
     };
   }

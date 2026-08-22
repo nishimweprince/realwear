@@ -1,6 +1,6 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { CheckCircle2, Cpu, PhoneOff, ShieldCheck, X } from "lucide-react";
+import { CheckCircle2, Cpu, ShieldCheck, X } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { FormProvider, useForm } from "react-hook-form";
 import { useSearchParams } from "react-router-dom";
@@ -352,28 +352,27 @@ function EnrolledPanel({
       {callEndNotice && (
         <div
           role="status"
-          className="mt-5 flex items-start gap-3 rounded-lg border border-[#9ebdce] bg-[#eef5f8] p-4 text-left shadow-[inset_3px_0_0_#3f7ca6]"
+          className="mt-5 rounded-lg border border-[#d7e1e8] bg-[#f6f9fb] p-4 text-left"
         >
-          <span className="grid size-9 shrink-0 place-items-center rounded-md bg-white text-[#3f7ca6] ring-1 ring-[#b9cedb]">
-            <PhoneOff size={17} aria-hidden />
-          </span>
-          <div className="min-w-0 flex-1">
-            <p className="equipment-label text-[#527086]">Call released</p>
-            <p className="mt-1 text-[13px] font-medium text-[#173b57]">
-              {describeEndReason(callEndNotice.endReason)}
-            </p>
-            <p className="mt-1 text-[12px] leading-5 text-[#667987]">
-              This device is ready for another consultation.
-            </p>
+          <div className="flex items-start justify-between gap-3">
+            <div className="min-w-0">
+              <p className="equipment-label text-[#667987]">Call released</p>
+              <p className="mt-1 text-[13px] font-medium text-[#173b57]">
+                {describeEndReason(callEndNotice.endReason)}
+              </p>
+              <p className="mt-1 text-[12px] leading-5 text-[#667987]">
+                This device is ready for another consultation.
+              </p>
+            </div>
+            <Button
+              size="icon"
+              variant="quiet"
+              aria-label="Dismiss ended consultation notice"
+              onClick={dismissCallEndNotice}
+            >
+              <X size={15} />
+            </Button>
           </div>
-          <Button
-            size="icon"
-            variant="quiet"
-            aria-label="Dismiss ended consultation notice"
-            onClick={dismissCallEndNotice}
-          >
-            <X size={15} />
-          </Button>
         </div>
       )}
       <div className="mt-5 rounded-lg border border-[#b9cedb] bg-[#f6f9fb] p-5">

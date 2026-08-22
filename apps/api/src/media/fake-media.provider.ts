@@ -30,6 +30,7 @@ export class FakeMediaProvider implements MediaProvider {
     role: 'host' | 'participant' | 'observer';
     canPublish: boolean;
     canSubscribe: boolean;
+    canPublishData: boolean;
   }): Promise<JoinToken> {
     this.failIf('token');
     const expiresAt = new Date(Date.now() + 5 * 60_000).toISOString();

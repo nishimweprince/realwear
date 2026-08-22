@@ -84,6 +84,7 @@ export class LiveKitMediaProvider implements MediaProvider {
     role: 'host' | 'participant' | 'observer';
     canPublish: boolean;
     canSubscribe: boolean;
+    canPublishData: boolean;
   }): Promise<JoinToken> {
     const token = new AccessToken(this.apiKey, this.apiSecret, {
       identity: params.identity,
@@ -96,7 +97,7 @@ export class LiveKitMediaProvider implements MediaProvider {
       room: params.roomName,
       canPublish: params.canPublish,
       canSubscribe: params.canSubscribe,
-      canPublishData: false,
+      canPublishData: params.canPublishData,
     });
     return {
       token: await token.toJwt(),

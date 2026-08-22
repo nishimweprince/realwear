@@ -30,6 +30,7 @@ describe('LiveKitMediaProvider', () => {
       role: 'participant',
       canPublish: true,
       canSubscribe: true,
+      canPublishData: true,
     });
     const grants = await new TokenVerifier(
       String(values.LIVEKIT_API_KEY),
@@ -40,12 +41,35 @@ describe('LiveKitMediaProvider', () => {
       room: 'consultation-call-1',
       canPublish: true,
       canSubscribe: true,
-      canPublishData: false,
+      canPublishData: true,
     });
     expect(grants.exp! - grants.nbf!).toBeLessThanOrEqual(300);
     expect(result).toMatchObject({
       provider: 'livekit',
       url: 'ws://127.0.0.1:7880',
+    });
+  });
+
+  it('keeps device data publishing disabled', async () => {
+    const provider = new LiveKitMediaProvider(config);
+    const result = await provider.issueToken({
+      roomName: 'consultation-call-1',
+      identity: 'device:00000000-0000-4000-8000-000000000002',
+      name: 'Headset 2',
+      role: 'participant',
+      canPublish: true,
+      canSubscribe: true,
+      canPublishData: false,
+    });
+    const grants = await new TokenVerifier(
+      String(values.LIVEKIT_API_KEY),
+      String(values.LIVEKIT_API_SECRET),
+    ).verify(result.token);
+
+    expect(grants.video).toMatchObject({
+      canPublish: true,
+      canSubscribe: true,
+      canPublishData: false,
     });
   });
 

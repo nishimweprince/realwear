@@ -3,6 +3,7 @@ import { Navigate, useLocation } from "react-router-dom";
 import { AppShell } from "../components/layout/app-shell";
 import { PermissionDeniedState } from "../components/state/state-panel";
 import { useAuth } from "../features/auth/auth-context";
+import { ActiveConsultationProvider } from "../features/calls/active-consultation-provider";
 import { useSessionStore } from "../stores/session-store";
 
 export function ProtectedLayout() {
@@ -23,7 +24,11 @@ export function ProtectedLayout() {
   if (!user) {
     return <Navigate to="/login" replace state={{ from: location.pathname }} />;
   }
-  return <AppShell />;
+  return (
+    <ActiveConsultationProvider>
+      <AppShell />
+    </ActiveConsultationProvider>
+  );
 }
 
 export function PermissionRoute({

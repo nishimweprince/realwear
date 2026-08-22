@@ -177,7 +177,7 @@ All entities share a base of `id` (uuid), `createdAt`, `updatedAt`, and a soft-d
 
 **Contact**
 
-- `organizationId`, `displayName`, `email`, `phone`, `externalRef` (optional), `metadata` (jsonb). A contact is the person/endpoint you consult (may or may not be a platform user).
+- `organizationId`, `displayName`, `email`, `phone`, `externalRef` (optional), `metadata` (jsonb), `linkedUserId` (optional). A contact is the logical person used for assignment, routing, deduplication, and history; it may or may not be linked to a platform user.
 
 **ContactGroup**
 
@@ -189,7 +189,9 @@ All entities share a base of `id` (uuid), `createdAt`, `updatedAt`, and a soft-d
 
 **Device**
 
-- `contactId`, `organizationId` (denormalized for scoping), `label`, `type` (`realwear` | `web` | `mobile` | `other`), `identifier` (hardware/serial, unique per org), `status` (`unprovisioned` | `online` | `offline`), `lastSeenAt`, `appVersion`. Pairing credentials land in Phase 3.
+- `contactId`, `organizationId` (denormalized for scoping), `label`, `type` (`realwear` | `web` | `mobile` | `other`), `identifier` (hardware/serial, unique per org), `status` (`unprovisioned` | `online` | `offline`), `lastSeenAt`, `appVersion`. Every device has an assigned person, but remains an independently authenticated endpoint with its own credentials, presence, and consultation identity. Pairing credentials land in Phase 3.
+
+Consultation self-exclusion is exact-principal based. A portal host cannot invite their own user route but may call devices assigned to their linked contact. A device host cannot invite that exact device but may call the contact's linked portal account or another assigned device. Person and group selections remove the initiating route and remain callable when another route exists; all remaining routes still resolve to one logical person invitee.
 
 **Call** (schema created in Phase 1, populated in Phase 2)
 
