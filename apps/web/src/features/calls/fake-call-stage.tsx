@@ -9,7 +9,7 @@ import {
 import type { ReactNode } from "react";
 import type { Call, CallParticipant } from "../../api/types";
 import { Button } from "../../components/ui/button";
-import { initials } from "../../lib/utils";
+import { cn, initials } from "../../lib/utils";
 
 export function FakeCallStage({
   call,
@@ -17,6 +17,7 @@ export function FakeCallStage({
   onEnd,
   ending,
   endLabel = "End for everyone",
+  fullscreen = false,
   children,
 }: {
   call: Call;
@@ -24,12 +25,21 @@ export function FakeCallStage({
   onEnd: () => void;
   ending: boolean;
   endLabel?: string;
+  fullscreen?: boolean;
   children?: ReactNode;
 }) {
   const activeParticipants = participants.filter((item) => !item.leftAt);
   return (
-    <>
-      <div className="relative min-h-[360px] overflow-hidden rounded-xl border border-[#315c77] bg-[#112f43] p-3 shadow-[0_20px_54px_rgba(23,59,87,.16)] sm:p-4">
+    <div
+      data-consultation-stage={fullscreen ? "fullscreen" : "standard"}
+      className={cn(fullscreen && "flex min-h-0 flex-1 flex-col")}
+    >
+      <div
+        className={cn(
+          "relative overflow-hidden rounded-xl border border-[#315c77] bg-[#112f43] p-3 shadow-[0_20px_54px_rgba(23,59,87,.16)] sm:p-4",
+          fullscreen ? "flex min-h-0 flex-1 flex-col" : "min-h-[360px]",
+        )}
+      >
         <div className="mb-3 flex items-center justify-between text-[10px] text-[#c2d1db]">
           <span className="inline-flex items-center gap-2">
             <span className="size-2 rounded-full bg-[#83b6c3]" />
@@ -37,11 +47,19 @@ export function FakeCallStage({
           </span>
           <span>{activeParticipants.length} in room</span>
         </div>
-        <div className="grid min-h-[290px] gap-3 md:grid-cols-2">
+        <div
+          className={cn(
+            "grid gap-3 md:grid-cols-2",
+            fullscreen ? "min-h-0 flex-1 auto-rows-fr" : "min-h-[290px]",
+          )}
+        >
           {activeParticipants.map((participant) => (
             <div
               key={participant.id}
-              className="relative grid min-h-[260px] place-items-center overflow-hidden rounded-lg bg-[#173b57] ring-1 ring-white/10"
+              className={cn(
+                "relative grid place-items-center overflow-hidden rounded-lg bg-[#173b57] ring-1 ring-white/10",
+                fullscreen ? "min-h-0" : "min-h-[260px]",
+              )}
             >
               <div className="text-center text-white">
                 <div className="mx-auto grid size-16 place-items-center rounded-full bg-[#2b6083] text-xl ring-1 ring-[#668ba3]">
@@ -65,7 +83,12 @@ export function FakeCallStage({
             </div>
           ))}
           {activeParticipants.length === 0 && (
-            <div className="col-span-full grid min-h-[290px] place-items-center rounded-lg bg-[#173b57] text-center text-[#c2d1db] ring-1 ring-white/10">
+            <div
+              className={cn(
+                "col-span-full grid place-items-center rounded-lg bg-[#173b57] text-center text-[#c2d1db] ring-1 ring-white/10",
+                fullscreen ? "min-h-0" : "min-h-[290px]",
+              )}
+            >
               <div>
                 <UserRound className="mx-auto" size={34} />
                 <p className="mt-3 text-[12px]">Waiting for participants</p>
@@ -74,7 +97,12 @@ export function FakeCallStage({
           )}
         </div>
       </div>
-      <div className="sticky bottom-3 z-20 mt-3 flex flex-wrap items-center justify-center gap-2 rounded-xl border border-[#c7d5de] bg-white/95 p-2 shadow-[0_14px_38px_rgba(23,59,87,.14)] backdrop-blur-sm">
+      <div
+        className={cn(
+          "z-20 flex shrink-0 flex-wrap items-center justify-center gap-2 rounded-xl border border-[#c7d5de] bg-white/95 p-2 shadow-[0_14px_38px_rgba(23,59,87,.14)] backdrop-blur-sm",
+          fullscreen ? "mt-2" : "sticky bottom-3 mt-3",
+        )}
+      >
         <Button variant="secondary" size="sm">
           <Mic size={15} /> Mute
         </Button>
@@ -98,6 +126,6 @@ export function FakeCallStage({
           </span>
         ) : null}
       </div>
-    </>
+    </div>
   );
 }

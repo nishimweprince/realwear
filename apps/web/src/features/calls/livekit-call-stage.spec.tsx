@@ -391,9 +391,18 @@ describe("LiveRoomContents connection recovery", () => {
         ending={false}
         endLabel="End"
         onRetry={vi.fn()}
+        fullscreen
       />,
     );
 
+    expect(screen.getByTestId("screen-share-layout")).toHaveClass("flex-1");
+    expect(screen.getByTestId("participant-strip")).toBeVisible();
+    expect(
+      document.querySelector('[data-consultation-stage="fullscreen"]'),
+    ).toHaveClass("flex-1", "min-h-0");
+    expect(
+      document.querySelector('[data-media-tile="participant"]'),
+    ).toHaveClass("aspect-square", "w-28");
     expect(screen.getByText("Presenter · Screen")).toBeVisible();
     expect(screen.getByTestId(`video-${Track.Source.ScreenShare}`)).toHaveClass(
       "object-contain",

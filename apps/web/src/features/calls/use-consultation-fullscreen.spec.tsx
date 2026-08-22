@@ -36,6 +36,7 @@ function Harness() {
 beforeEach(() => {
   fullscreenElement = null;
   document.body.style.overflow = "";
+  document.documentElement.style.overflow = "";
   Object.defineProperty(document, "fullscreenElement", {
     configurable: true,
     get: () => fullscreenElement,
@@ -107,11 +108,13 @@ describe("useConsultationFullscreen", () => {
       "true",
     );
     expect(document.body.style.overflow).toBe("hidden");
+    expect(document.documentElement.style.overflow).toBe("hidden");
 
     fireEvent.keyDown(window, { key: "Escape" });
     await waitFor(() =>
       expect(screen.getByText("Fullscreen inactive")).toBeVisible(),
     );
     expect(document.body.style.overflow).toBe("");
+    expect(document.documentElement.style.overflow).toBe("");
   });
 });

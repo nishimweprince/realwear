@@ -413,8 +413,9 @@ function ConsultationRoom({ id }: { id: string | undefined }) {
           ref={workspaceRef}
           className={cn(
             "min-w-0",
-            fullscreenActive && "min-h-screen overflow-y-auto p-4 sm:p-6",
-            fullscreenFallback && "fixed inset-0 z-50 overflow-y-auto bg-[#f6f9fb] p-4 sm:p-6",
+            fullscreenActive &&
+              "flex h-[100dvh] w-[100dvw] max-w-none flex-col overflow-hidden bg-[#07121a] p-3 sm:p-4",
+            fullscreenFallback && "fixed inset-0 z-50",
           )}
         >
           {connection.provider === "livekit" ? (
@@ -423,6 +424,7 @@ function ConsultationRoom({ id }: { id: string | undefined }) {
               call={call.data}
               ending={active.ending}
               endLabel={endLabel}
+              fullscreen={fullscreenActive}
               onRetry={active.retrySession}
               onEnd={() => void terminate().catch(() => undefined)}
             >
@@ -435,6 +437,7 @@ function ConsultationRoom({ id }: { id: string | undefined }) {
               participants={participants.data ?? []}
               ending={active.ending}
               endLabel={endLabel}
+              fullscreen={fullscreenActive}
               onEnd={() => void terminate().catch(() => undefined)}
             >
               {workspaceControls}
@@ -443,7 +446,10 @@ function ConsultationRoom({ id }: { id: string | undefined }) {
           {(captureMessage || active.actionError || active.mediaError) && (
             <p
               role="status"
-              className="mt-3 rounded-md border border-[#c7d5de] bg-white px-3 py-2 text-[11px] text-[#435d70]"
+              className={cn(
+                "rounded-md border border-[#c7d5de] bg-white px-3 py-2 text-[11px] text-[#435d70]",
+                fullscreenActive ? "mt-2 shrink-0" : "mt-3",
+              )}
             >
               {active.actionError || active.mediaError || captureMessage}
             </p>

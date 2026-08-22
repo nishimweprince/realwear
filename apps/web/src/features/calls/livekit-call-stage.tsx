@@ -95,6 +95,7 @@ type ConnectedLiveKitCallStageProps = Omit<
 > & {
   retryCount?: number;
   onRetry: () => void;
+  fullscreen?: boolean;
 };
 
 export function LiveKitCallStage(props: LiveKitCallStageProps) {
@@ -108,6 +109,7 @@ export function LiveKitCallStage(props: LiveKitCallStageProps) {
 export function ConnectedLiveKitCallStage({
   retryCount = 0,
   onRetry,
+  fullscreen = false,
   ...props
 }: ConnectedLiveKitCallStageProps) {
   return (
@@ -119,6 +121,7 @@ export function ConnectedLiveKitCallStage({
         endLabel={props.endLabel ?? "End for everyone"}
         retryCount={retryCount}
         onRetry={onRetry}
+        fullscreen={fullscreen}
       >
         {props.children}
       </LiveRoomContents>
@@ -210,6 +213,7 @@ export function LiveRoomContents({
   endLabel,
   retryCount = 0,
   onRetry,
+  fullscreen = false,
   children,
 }: {
   call: Call;
@@ -218,6 +222,7 @@ export function LiveRoomContents({
   endLabel: string;
   retryCount?: number;
   onRetry: () => void;
+  fullscreen?: boolean;
   children?: React.ReactNode;
 }) {
   const connectionState = useConnectionState();
@@ -300,8 +305,16 @@ export function LiveRoomContents({
   }, [localParticipant]);
 
   return (
-    <>
-      <div className="relative min-h-[360px] overflow-hidden rounded-xl border border-[#315c77] bg-[#112f43] p-3 shadow-[0_20px_54px_rgba(23,59,87,.16)] sm:p-4">
+    <div
+      className={cn(fullscreen && "flex min-h-0 flex-1 flex-col")}
+      data-consultation-stage={fullscreen ? "fullscreen" : "standard"}
+    >
+      <div
+        className={cn(
+          "relative overflow-hidden rounded-xl border border-[#315c77] bg-[#112f43] p-3 shadow-[0_20px_54px_rgba(23,59,87,.16)] sm:p-4",
+          fullscreen ? "flex min-h-0 flex-1 flex-col" : "min-h-[360px]",
+        )}
+      >
         <div className="mb-3 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-[10px] text-[#c2d1db]">
           <span className="inline-flex items-center gap-2">
             <span
@@ -332,7 +345,12 @@ export function LiveRoomContents({
           </div>
         )}
         {showFailure ? (
-          <div className="grid min-h-[290px] place-items-center rounded-lg bg-[#173b57] p-6 text-center ring-1 ring-white/10">
+          <div
+            className={cn(
+              "grid place-items-center rounded-lg bg-[#173b57] p-6 text-center ring-1 ring-white/10",
+              fullscreen ? "min-h-0 flex-1" : "min-h-[290px]",
+            )}
+          >
             <div className="max-w-sm">
               <TriangleAlert className="mx-auto text-[#d8b774]" size={30} />
               <p className="mt-3 text-[13px] font-medium text-white">
@@ -353,46 +371,72 @@ export function LiveRoomContents({
               </Button>
             </div>
           </div>
-        ) : (
-          <div className="min-h-[290px] space-y-3">
-            {screenShares.length > 0 && (
-              <div
-                className={cn(
-                  "grid gap-3",
-                  screenShares.length > 1 && "md:grid-cols-2",
-                )}
-              >
-                {screenShares.map((trackRef) => (
-                  <MediaTile
-                    key={`${trackRef.participant.identity}-${trackRef.source}`}
-                    trackRef={trackRef}
-                    localIdentity={localParticipant.identity}
-                    featured
-                  />
-                ))}
-              </div>
+        ) : screenShares.length > 0 ? (
+          <div
+            data-testid="screen-share-layout"
+            className={cn(
+              "grid min-h-0 gap-3",
+              fullscreen ? "flex-1" : "min-h-[290px]",
+              cameraTracks.length > 0 &&
+                "grid-rows-[minmax(0,1fr)_auto] lg:grid-cols-[minmax(0,1fr)_9rem] lg:grid-rows-[minmax(0,1fr)]",
             )}
+          >
             <div
               className={cn(
-                "grid gap-3",
-                screenShares.length > 0
-                  ? "grid-cols-2 lg:grid-cols-3"
-                  : cameraTracks.length > 1
-                    ? "md:grid-cols-2"
-                    : "grid-cols-1",
+                "grid min-h-0 place-items-center gap-3",
+                screenShares.length > 1 && "md:grid-cols-2",
               )}
             >
-              {cameraTracks.map((trackRef) => (
+              {screenShares.map((trackRef) => (
                 <MediaTile
                   key={`${trackRef.participant.identity}-${trackRef.source}`}
                   trackRef={trackRef}
                   localIdentity={localParticipant.identity}
-                  compact={screenShares.length > 0}
+                  featured
+                  fullscreen={fullscreen}
                 />
               ))}
             </div>
+            {cameraTracks.length > 0 && (
+              <div
+                data-testid="participant-strip"
+                className="flex min-h-0 gap-2 overflow-x-auto pb-1 lg:flex-col lg:overflow-x-hidden lg:overflow-y-auto lg:pb-0"
+              >
+                {cameraTracks.map((trackRef) => (
+                  <MediaTile
+                    key={`${trackRef.participant.identity}-${trackRef.source}`}
+                    trackRef={trackRef}
+                    localIdentity={localParticipant.identity}
+                    compact
+                    fullscreen={fullscreen}
+                  />
+                ))}
+              </div>
+            )}
+          </div>
+        ) : (
+          <div
+            className={cn(
+              "grid gap-3",
+              fullscreen ? "min-h-0 flex-1 auto-rows-fr" : "min-h-[290px]",
+              cameraTracks.length > 1 ? "md:grid-cols-2" : "grid-cols-1",
+            )}
+          >
+            {cameraTracks.map((trackRef) => (
+              <MediaTile
+                key={`${trackRef.participant.identity}-${trackRef.source}`}
+                trackRef={trackRef}
+                localIdentity={localParticipant.identity}
+                fullscreen={fullscreen}
+              />
+            ))}
             {tracks.length === 0 && (
-              <div className="grid min-h-[290px] place-items-center rounded-lg bg-[#173b57] text-center text-[#c2d1db] ring-1 ring-white/10">
+              <div
+                className={cn(
+                  "grid place-items-center rounded-lg bg-[#173b57] text-center text-[#c2d1db] ring-1 ring-white/10",
+                  fullscreen ? "min-h-0" : "min-h-[290px]",
+                )}
+              >
                 <div>
                   <UserRound className="mx-auto" size={34} />
                   <p className="mt-3 text-[12px]">
@@ -412,7 +456,12 @@ export function LiveRoomContents({
           {mediaError}
         </p>
       )}
-      <div className="sticky bottom-3 z-20 mt-3 flex flex-wrap items-center justify-center gap-2 rounded-xl border border-[#c7d5de] bg-white/95 p-2 shadow-[0_14px_38px_rgba(23,59,87,.14)] backdrop-blur-sm">
+      <div
+        className={cn(
+          "z-20 flex shrink-0 flex-wrap items-center justify-center gap-2 rounded-xl border border-[#c7d5de] bg-white/95 p-2 shadow-[0_14px_38px_rgba(23,59,87,.14)] backdrop-blur-sm",
+          fullscreen ? "mt-2" : "sticky bottom-3 mt-3",
+        )}
+      >
         <Button
           variant={isMicrophoneEnabled ? "secondary" : "danger"}
           size="sm"
@@ -479,7 +528,7 @@ export function LiveRoomContents({
           </span>
         ) : null}
       </div>
-    </>
+    </div>
   );
 }
 
@@ -488,18 +537,29 @@ function MediaTile({
   localIdentity,
   featured = false,
   compact = false,
+  fullscreen = false,
 }: {
   trackRef: ReturnType<typeof useTracks>[number];
   localIdentity: string;
   featured?: boolean;
   compact?: boolean;
+  fullscreen?: boolean;
 }) {
   const isScreen = trackRef.source === Track.Source.ScreenShare;
   return (
     <div
+      data-media-tile={isScreen ? "screen" : compact ? "participant" : "camera"}
       className={cn(
         "relative grid place-items-center overflow-hidden rounded-lg bg-[#173b57] ring-1 ring-white/10",
-        featured ? "min-h-[360px]" : compact ? "min-h-32" : "min-h-[260px]",
+        featured
+          ? fullscreen
+            ? "h-full min-h-0 w-full"
+            : "min-h-[360px] w-full"
+          : compact
+            ? "aspect-square w-28 shrink-0 lg:w-full"
+            : fullscreen
+              ? "h-full min-h-0"
+              : "min-h-[260px]",
       )}
     >
       {isTrackReference(trackRef) ? (
