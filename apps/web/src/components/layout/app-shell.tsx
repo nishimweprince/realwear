@@ -86,16 +86,26 @@ const navigation: NavEntry[] = [
   },
 ];
 
-function ProductMark() {
+function ProductMark({ compact = false }: { compact?: boolean }) {
   return (
-    <div className="flex items-center gap-3">
-      <div className="relative grid size-8 place-items-center rounded-md border border-[#7391a5] text-white">
-        <span className="absolute -right-1 top-1/2 h-px w-2 bg-[#83b6c3]" />
-        <span className="text-base font-medium">VC</span>
+    <div>
+      <div
+        className={
+          compact
+            ? "text-lg font-medium text-[#173b57]"
+            : "text-lg font-medium text-white"
+        }
+      >
+        FIELDLINE
       </div>
-      <div>
-        <div className="text-lg font-medium text-white">FIELDLINE</div>
-        <div className="equipment-label mt-1 text-[#9eabc0]">Control plane</div>
+      <div
+        className={
+          compact
+            ? "equipment-label mt-1 text-[#667987]"
+            : "equipment-label mt-1 text-[#9eabc0]"
+        }
+      >
+        Control plane
       </div>
     </div>
   );
@@ -261,7 +271,7 @@ export function AppShell() {
         <SidebarContent />
       </aside>
       <header className="sticky top-0 z-30 flex h-14 items-center justify-between border-b border-[#d7e1e8] bg-white px-4 lg:hidden">
-        <ProductMarkMobile />
+        <ProductMark compact />
         <Dialog.Root
           open={mobileNavigationOpen}
           onOpenChange={setMobileNavigationOpen}
@@ -309,11 +319,3 @@ export function AppShell() {
   );
 }
 
-function ProductMarkMobile() {
-  return (
-    <div>
-      <div className="text-lg font-medium text-[#173b57]">FIELDLINE</div>
-      <div className="equipment-label mt-1 text-[#667987]">Control plane</div>
-    </div>
-  );
-}

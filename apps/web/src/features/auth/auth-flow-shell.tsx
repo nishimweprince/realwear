@@ -20,17 +20,12 @@ export function AuthFlowShell({
   return (
     <main className="min-h-screen bg-[#f6f9fb] px-4 py-8 sm:py-12">
       <div className="mx-auto w-full max-w-[880px]">
-        <Link className="inline-flex items-center gap-2.5" to="/login">
-          <span className="grid size-8 place-items-center rounded-md border border-[#9eb8c8] bg-white text-base font-medium text-[#173b57]">
-            VC
+        <Link className="inline-block" to="/login">
+          <span className="block text-lg font-medium text-[#173b57]">
+            FIELDLINE
           </span>
-          <span>
-            <span className="block text-lg font-medium text-[#173b57]">
-              FIELDLINE
-            </span>
-            <span className="equipment-label mt-1 block text-[#667987]">
-              Consultation control plane
-            </span>
+          <span className="equipment-label mt-1 block text-[#667987]">
+            Consultation control plane
           </span>
         </Link>
         <div className="mt-6 grid overflow-hidden rounded-lg border border-[#d7e1e8] bg-white shadow-[0_14px_42px_rgba(23,59,87,.08)] md:grid-cols-[240px_1fr]">

@@ -266,15 +266,10 @@ function PlatformAccessShell({
   return (
     <main className="grid min-h-screen place-items-center bg-[#f6f9fb] px-4 py-10">
       <section className="w-full max-w-[500px]">
-        <div className="mb-5 flex items-center gap-3">
-          <div className="grid size-9 place-items-center rounded-md border border-[#7391a5] bg-[#173b57] text-sm font-medium text-white">
-            FL
-          </div>
-          <div>
-            <div className="text-lg font-medium text-[#173b57]">FIELDLINE</div>
-            <div className="equipment-label mt-1 text-[#667987]">
-              Platform operations
-            </div>
+        <div className="mb-5">
+          <div className="text-lg font-medium text-[#173b57]">FIELDLINE</div>
+          <div className="equipment-label mt-1 text-[#667987]">
+            Platform operations
           </div>
         </div>
         <div className="overflow-hidden rounded-lg border border-[#d7e1e8] bg-white shadow-[0_16px_44px_rgba(23,59,87,.1)]">

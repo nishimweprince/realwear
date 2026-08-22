@@ -60,15 +60,10 @@ export function LoginPage() {
   return (
     <main className="grid min-h-screen place-items-center bg-[#f6f9fb] px-4 py-10">
       <section className="w-full max-w-[400px]">
-        <div className="mb-5 flex items-center gap-2.5">
-          <div className="grid size-8 place-items-center rounded-md border border-[#9eb8c8] bg-white text-base font-medium text-[#173b57]">
-            VC
-          </div>
-          <div>
-            <div className="text-lg font-medium text-[#173b57]">FIELDLINE</div>
-            <div className="equipment-label mt-1 text-[#667987]">
-              Consultation control plane
-            </div>
+        <div className="mb-5">
+          <div className="text-lg font-medium text-[#173b57]">FIELDLINE</div>
+          <div className="equipment-label mt-1 text-[#667987]">
+            Consultation control plane
           </div>
         </div>
         <div className="rounded-lg border border-[#d7e1e8] bg-white p-6 shadow-[0_12px_34px_rgba(23,59,87,.08)] sm:p-7">

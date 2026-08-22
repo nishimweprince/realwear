@@ -56,30 +56,24 @@ const navigation = [
 
 function PlatformMark({ compact = false }: { compact?: boolean }) {
   return (
-    <div className="flex items-center gap-3">
-      <div className="relative grid size-8 place-items-center rounded-md border border-[#7391a5] text-white">
-        <span className="absolute -right-1 top-1/2 h-px w-2 bg-[#83b6c3]" />
-        <span className="text-base font-medium">FL</span>
+    <div>
+      <div
+        className={
+          compact
+            ? "text-lg font-medium text-[#173b57]"
+            : "text-lg font-medium text-white"
+        }
+      >
+        FIELDLINE
       </div>
-      <div>
-        <div
-          className={
-            compact
-              ? "text-base font-medium text-[#173b57]"
-              : "text-lg font-medium text-white"
-          }
-        >
-          FIELDLINE
-        </div>
-        <div
-          className={
-            compact
-              ? "equipment-label mt-1 text-[#667987]"
-              : "equipment-label mt-1 text-[#9eabc0]"
-          }
-        >
-          Platform operations
-        </div>
+      <div
+        className={
+          compact
+            ? "equipment-label mt-1 text-[#667987]"
+            : "equipment-label mt-1 text-[#9eabc0]"
+        }
+      >
+        Platform operations
       </div>
     </div>
   );
