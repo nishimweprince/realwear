@@ -4,6 +4,7 @@ import {
   ForbiddenException,
   Inject,
   Injectable,
+  Logger,
   NotFoundException,
   ServiceUnavailableException,
   UnauthorizedException,
@@ -84,6 +85,8 @@ const ALLOWED_SCREENSHOT_FORMATS = new Map([
 
 @Injectable()
 export class CallsService {
+  private readonly logger = new Logger(CallsService.name);
+
   constructor(
     private readonly dataSource: DataSource,
     @InjectRepository(Call) private readonly calls: Repository<Call>,
@@ -854,8 +857,14 @@ export class CallsService {
       });
       if (!call) throw new NotFoundException('Call not found');
       if (this.stateMachine.isTerminal(call.status)) {
-        return { call, cleanup: false, egressId: null as string | null };
+        return {
+          call,
+          cleanup: false,
+          egressId: null as string | null,
+          deviceIds: [] as string[],
+        };
       }
+      const deviceIds = await this.callDeviceRecipients(manager, call);
       const target =
         call.status === CallStatus.Active
           ? CallStatus.Ended
@@ -878,21 +887,17 @@ export class CallsService {
       const job = await manager.getRepository(RecordingJob).findOne({
         where: { callId, organizationId },
       });
-      return { call, cleanup: true, egressId: job?.egressId ?? null };
+      return {
+        call,
+        cleanup: true,
+        egressId: job?.egressId ?? null,
+        deviceIds,
+      };
     });
 
     if (result.cleanup) {
-      await this.controls.closeForCall(
-        organizationId,
-        callId,
-        result.call.endReason ?? 'call_ended',
-      );
-      if (result.egressId) {
-        await this.media.stopRecording(result.egressId).catch(() => undefined);
-      }
-      if (result.call.roomName) {
-        await this.media.endRoom(result.call.roomName).catch(() => undefined);
-      }
+      await this.publishCallEnded(result.call, result.deviceIds);
+      await this.settleTerminationCleanup(result.call, result.egressId);
       await this.audit.record({
         organizationId,
         actorUserId: options.actorUserId,
@@ -905,6 +910,95 @@ export class CallsService {
       });
     }
     return result.call;
+  }
+
+  private async callDeviceRecipients(manager: EntityManager, call: Call) {
+    const [invitations, participants] = await Promise.all([
+      manager.getRepository(CallInvitation).find({
+        where: { callId: call.id, organizationId: call.organizationId },
+        select: { invitedDeviceId: true },
+      }),
+      manager.getRepository(CallParticipant).find({
+        where: { callId: call.id, organizationId: call.organizationId },
+        select: { deviceId: true },
+      }),
+    ]);
+    return [
+      ...new Set(
+        [
+          call.initiatedByDeviceId,
+          ...invitations.map((invitation) => invitation.invitedDeviceId),
+          ...participants.map((participant) => participant.deviceId),
+        ].filter((deviceId): deviceId is string => Boolean(deviceId)),
+      ),
+    ];
+  }
+
+  private async publishCallEnded(call: Call, deviceIds: string[]) {
+    const results = await Promise.allSettled(
+      deviceIds.map((deviceId) =>
+        Promise.resolve().then(() =>
+          this.gateway.publishDeviceEvent(
+            deviceId,
+            call.organizationId,
+            'call.ended',
+            {
+              callId: call.id,
+              status: call.status,
+              endReason: call.endReason,
+              endedAt: call.endedAt?.toISOString() ?? new Date().toISOString(),
+            },
+          ),
+        ),
+      ),
+    );
+    results.forEach((result, index) => {
+      if (result.status === 'rejected') {
+        this.logger.warn(
+          `call.ended fanout failed for call ${call.id}, device ${deviceIds[index]}: ${this.errorMessage(result.reason)}`,
+        );
+      }
+    });
+  }
+
+  private async settleTerminationCleanup(call: Call, egressId: string | null) {
+    const tasks: Array<{ label: string; run: () => Promise<unknown> }> = [
+      {
+        label: 'control grants',
+        run: () =>
+          this.controls.closeForCall(
+            call.organizationId,
+            call.id,
+            call.endReason ?? 'call_ended',
+          ),
+      },
+    ];
+    if (egressId) {
+      tasks.push({
+        label: 'recording',
+        run: () => this.media.stopRecording(egressId),
+      });
+    }
+    if (call.roomName) {
+      tasks.push({
+        label: 'media room',
+        run: () => this.media.endRoom(call.roomName!),
+      });
+    }
+    const results = await Promise.allSettled(
+      tasks.map((task) => Promise.resolve().then(task.run)),
+    );
+    results.forEach((result, index) => {
+      if (result.status === 'rejected') {
+        this.logger.warn(
+          `Call ${call.id} ${tasks[index].label} cleanup failed: ${this.errorMessage(result.reason)}`,
+        );
+      }
+    });
+  }
+
+  private errorMessage(error: unknown) {
+    return error instanceof Error ? error.message : String(error);
   }
 
   async get(

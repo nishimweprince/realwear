@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import type { CallRingPayload } from "../api/types";
+import type { CallEndedPayload, CallRingPayload } from "../api/types";
 
 export type DeviceGatewayStatus =
   "idle" | "connecting" | "online" | "reconnecting" | "revoked" | "closed";
@@ -13,6 +13,7 @@ interface DeviceSessionState {
   ring: DeviceRing | null;
   activeCallId: string | null;
   activeCallMode: CallRingPayload["mode"] | null;
+  callEndNotice: CallEndedPayload | null;
   setAccessToken: (token: string, expiresAt: string) => void;
   setStatus: (status: DeviceGatewayStatus) => void;
   setRing: (ring: DeviceRing | null) => void;
@@ -21,6 +22,8 @@ interface DeviceSessionState {
     mode?: CallRingPayload["mode"] | null,
   ) => void;
   setActiveCallId: (id: string | null) => void;
+  handleCallEnded: (payload: CallEndedPayload) => void;
+  dismissCallEndNotice: () => void;
   reset: () => void;
 }
 
@@ -31,6 +34,7 @@ const initialState = {
   ring: null,
   activeCallId: null,
   activeCallMode: null,
+  callEndNotice: null,
 };
 
 export const useDeviceSessionStore = create<DeviceSessionState>((set) => ({
@@ -38,13 +42,31 @@ export const useDeviceSessionStore = create<DeviceSessionState>((set) => ({
   setAccessToken: (accessToken, accessTokenExpiresAt) =>
     set({ accessToken, accessTokenExpiresAt }),
   setStatus: (status) => set({ status }),
-  setRing: (ring) => set({ ring }),
+  setRing: (ring) =>
+    set({ ring, ...(ring ? { callEndNotice: null } : undefined) }),
   setActiveCall: (activeCallId, activeCallMode = null) =>
-    set({ activeCallId, activeCallMode }),
+    set({
+      activeCallId,
+      activeCallMode,
+      ...(activeCallId ? { callEndNotice: null } : undefined),
+    }),
   setActiveCallId: (activeCallId) =>
     set((state) => ({
       activeCallId,
       activeCallMode: activeCallId ? state.activeCallMode : null,
     })),
+  handleCallEnded: (payload) =>
+    set((state) => {
+      const activeCallMatches = state.activeCallId === payload.callId;
+      const ringMatches = state.ring?.callId === payload.callId;
+      if (!activeCallMatches && !ringMatches) return state;
+      return {
+        activeCallId: activeCallMatches ? null : state.activeCallId,
+        activeCallMode: activeCallMatches ? null : state.activeCallMode,
+        ring: ringMatches ? null : state.ring,
+        callEndNotice: payload,
+      };
+    }),
+  dismissCallEndNotice: () => set({ callEndNotice: null }),
   reset: () => set(initialState),
 }));

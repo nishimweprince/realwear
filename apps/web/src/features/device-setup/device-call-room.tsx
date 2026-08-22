@@ -23,6 +23,9 @@ export function DeviceCallRoom({
     response: CallConnectionResponse;
     selection: DeviceSelection;
   } | null>(null);
+  const handleCallEnded = useDeviceSessionStore(
+    (state) => state.handleCallEnded,
+  );
   const leaveLocal = () =>
     useDeviceSessionStore.getState().setActiveCallId(null);
   const leaveCall = useMutation({
@@ -114,6 +117,14 @@ export function DeviceCallRoom({
           devices={joined.selection}
           ending={leaveCall.isPending}
           endLabel="Leave call"
+          onRoomEnded={() =>
+            handleCallEnded({
+              callId,
+              status: "ended",
+              endReason: null,
+              endedAt: new Date().toISOString(),
+            })
+          }
           onEnd={() => leaveCall.mutate()}
         />
       ) : (

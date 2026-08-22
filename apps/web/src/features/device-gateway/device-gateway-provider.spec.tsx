@@ -62,6 +62,10 @@ function Probe() {
     <div>
       <span data-testid="status">{gateway.status}</span>
       <span data-testid="ring">{gateway.ring?.callId ?? "none"}</span>
+      <span data-testid="end-notice">
+        {useDeviceSessionStore((state) => state.callEndNotice)?.endReason ??
+          "none"}
+      </span>
       <button onClick={() => void gateway.respondToRing("accept")}>
         Accept
       </button>
@@ -184,6 +188,65 @@ describe("DeviceGatewayProvider", () => {
     );
     expect(screen.getByTestId("status")).toHaveTextContent("idle");
     expect(FakeWebSocket.instances).toHaveLength(0);
+  });
+
+  it("dismisses only the matching active call and ring when the host ends it", async () => {
+    writeDeviceCredential({
+      deviceId: "33333333-3333-4333-8333-333333333333",
+      credential: "credential",
+      internalId: "NORTHS-0042",
+      label: "Bay 3",
+    });
+    renderProvider();
+    await waitFor(() => expect(FakeWebSocket.instances).toHaveLength(1));
+    const socket = FakeWebSocket.instances[0];
+    act(() => {
+      socket.open();
+      useDeviceSessionStore.getState().setActiveCall("call-42", "video");
+      useDeviceSessionStore.getState().setRing({
+        callId: "call-42",
+        callerUserId: "user-1",
+        callerDeviceId: null,
+        mode: "video",
+        recordingMode: "off",
+        expiresInSeconds: 60,
+        expiresAt: "2026-08-21T12:01:00.000Z",
+      });
+      socket.receive({
+        type: "call.ended",
+        deviceId: "33333333-3333-4333-8333-333333333333",
+        organizationId: "organization-1",
+        occurredAt: "2026-08-21T12:00:10.000Z",
+        payload: {
+          callId: "another-call",
+          status: "ended",
+          endReason: "host_ended",
+          endedAt: "2026-08-21T12:00:10.000Z",
+        },
+      });
+    });
+    expect(useDeviceSessionStore.getState().activeCallId).toBe("call-42");
+    expect(useDeviceSessionStore.getState().ring?.callId).toBe("call-42");
+
+    act(() => {
+      socket.receive({
+        type: "call.ended",
+        deviceId: "33333333-3333-4333-8333-333333333333",
+        organizationId: "organization-1",
+        occurredAt: "2026-08-21T12:00:11.000Z",
+        payload: {
+          callId: "call-42",
+          status: "ended",
+          endReason: "host_ended",
+          endedAt: "2026-08-21T12:00:11.000Z",
+        },
+      });
+    });
+
+    expect(useDeviceSessionStore.getState().activeCallId).toBeNull();
+    expect(useDeviceSessionStore.getState().activeCallMode).toBeNull();
+    expect(useDeviceSessionStore.getState().ring).toBeNull();
+    expect(screen.getByTestId("end-notice")).toHaveTextContent("host_ended");
   });
 
   it("refreshes at 80% of the token TTL and reconnects with the new token", async () => {

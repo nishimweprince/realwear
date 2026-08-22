@@ -8,6 +8,7 @@ import {
 } from "react";
 import { deviceApi } from "../../api/client";
 import type {
+  CallEndedPayload,
   CallRingPayload,
   DeviceAccessToken,
   DeviceGatewayEventMessage,
@@ -34,6 +35,18 @@ function gatewayBaseUrl(apiUrl: string) {
   url.search = "";
   url.hash = "";
   return url.toString();
+}
+
+function isCallEndedPayload(
+  payload: Record<string, unknown>,
+): payload is Record<string, unknown> & CallEndedPayload {
+  return (
+    typeof payload.callId === "string" &&
+    (payload.status === "ended" || payload.status === "failed") &&
+    (payload.endReason === null || typeof payload.endReason === "string") &&
+    typeof payload.endedAt === "string" &&
+    Number.isFinite(new Date(payload.endedAt).getTime())
+  );
 }
 
 function isCallRingPayload(
@@ -75,9 +88,12 @@ export function DeviceGatewayProvider({
   }, []);
 
   const handleEvent = useCallback((message: DeviceGatewayEventMessage) => {
-    if (message.type !== "call.ring" || !isCallRingPayload(message.payload)) {
+    if (message.type === "call.ended" && isCallEndedPayload(message.payload)) {
+      useDeviceSessionStore.getState().handleCallEnded(message.payload);
       return;
     }
+    if (message.type !== "call.ring" || !isCallRingPayload(message.payload))
+      return;
     const occurredAt = new Date(message.occurredAt).getTime();
     if (!Number.isFinite(occurredAt)) return;
     useDeviceSessionStore.getState().setRing({

@@ -27,7 +27,8 @@ test("administrator can complete contact CRUD and role permission onboarding", a
 
   await signIn(page);
 
-  await page.getByRole("link", { name: "Contacts", exact: true }).click();
+  await page.getByRole("button", { name: "Contacts", exact: true }).click();
+  await page.getByRole("link", { name: "All contacts", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Contacts" })).toBeVisible();
 
   await page.getByRole("button", { name: "Add contact" }).click();
@@ -168,7 +169,7 @@ test("two portal users complete a consultation through the fake provider boundar
   }
 });
 
-test("a browser-enrolled device comes online, answers a ring, and leaves locally", async ({
+test("a browser-enrolled device exits immediately when the host ends for everyone", async ({
   browser,
   page: admin,
   request,
@@ -219,6 +220,7 @@ test("a browser-enrolled device comes online, answers a ring, and leaves locally
   const deviceContext = await browser.newContext({
     baseURL: "http://127.0.0.1:5174",
     permissions: ["camera", "microphone"],
+    viewport: { width: 390, height: 844 },
   });
   const device = await deviceContext.newPage();
 
@@ -294,21 +296,21 @@ test("a browser-enrolled device comes online, answers a ring, and leaves locally
       timeout: 12_000,
     });
 
-    await device.getByRole("button", { name: "Leave call" }).click();
-    await expect(
-      device.getByRole("heading", { name: "This device is enrolled" }),
-    ).toBeVisible();
-    await expect(
-      admin.getByText("Fake media provider connected"),
-    ).toBeVisible();
-    await expect(
-      admin.getByRole("heading", { name: "Consultation ended" }),
-    ).not.toBeVisible();
-
+    const endStartedAt = Date.now();
     await admin.getByRole("button", { name: "End for everyone" }).click();
     await expect(
       admin.getByRole("heading", { name: "Consultation ended" }),
     ).toBeVisible();
+    await expect(
+      device.getByRole("heading", { name: "This device is enrolled" }),
+    ).toBeVisible({ timeout: 2_000 });
+    await expect(device.getByText("Call released")).toBeVisible();
+    await expect(device.getByText("Ended by the host")).toBeVisible();
+    expect(Date.now() - endStartedAt).toBeLessThan(2_000);
+    await device.screenshot({
+      path: "../../screenshots/device-call-ended-ready-mobile.png",
+      fullPage: true,
+    });
   } finally {
     await deviceContext.close();
   }
@@ -731,9 +733,14 @@ test("platform owner completes MFA and governs an organization lifecycle", async
 
   await page.getByRole("link", { name: "Organizations" }).click();
   await page.getByRole("link", { name: organizationName, exact: true }).click();
-  await page.getByLabel("Type the workspace slug").fill(organizationSlug);
-  await page.getByLabel("Type DELETE").fill("DELETE");
-  await page.getByRole("button", { name: "Schedule deletion" }).click();
+  await page.getByRole("button", { name: "Delete organization" }).click();
+  const deletion = page.getByRole("dialog", {
+    name: `Delete ${organizationName}?`,
+  });
+  await expect(deletion).toBeVisible();
+  await deletion.getByLabel("Type the workspace slug").fill(organizationSlug);
+  await deletion.getByLabel("Type DELETE").fill("DELETE");
+  await deletion.getByRole("button", { name: "Schedule deletion" }).click();
   await expect(
     page.getByText("Deletion pending", { exact: true }),
   ).toBeVisible();

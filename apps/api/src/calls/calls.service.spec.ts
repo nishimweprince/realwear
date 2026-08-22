@@ -24,6 +24,8 @@ function createHarness(options: {
   call: Partial<Call> & { id: string; organizationId: string };
   roomState?: { exists: boolean; participantCount: number };
   connectedParticipants?: number;
+  participantDeviceIds?: string[];
+  invitedDeviceIds?: string[];
   recordingJob?: { egressId: string | null } | null;
 }) {
   const call = { context: {}, ...options.call } as Call;
@@ -38,10 +40,20 @@ function createHarness(options: {
   };
   const participantRepo = {
     count: jest.fn().mockResolvedValue(options.connectedParticipants ?? 0),
+    find: jest
+      .fn()
+      .mockResolvedValue(
+        (options.participantDeviceIds ?? []).map((deviceId) => ({ deviceId })),
+      ),
     update: jest.fn().mockResolvedValue(undefined),
     createQueryBuilder: jest.fn(() => chainableUpdateBuilder()),
   };
   const invitationRepo = {
+    find: jest.fn().mockResolvedValue(
+      (options.invitedDeviceIds ?? []).map((invitedDeviceId) => ({
+        invitedDeviceId,
+      })),
+    ),
     createQueryBuilder: jest.fn(() => chainableUpdateBuilder()),
   };
   const inviteeRepo = {
@@ -82,6 +94,9 @@ function createHarness(options: {
   };
   const audit = { record: jest.fn().mockResolvedValue(undefined) };
   const controls = { closeForCall: jest.fn().mockResolvedValue(undefined) };
+  const gateway = {
+    publishDeviceEvent: jest.fn().mockResolvedValue(undefined),
+  };
   const config = new ConfigService({});
 
   const service = new CallsService(
@@ -97,12 +112,21 @@ function createHarness(options: {
     audit as never,
     config,
     new CallStateMachine(),
-    {} as never,
+    gateway as never,
     controls as never,
     {} as never,
   );
 
-  return { service, call, dataSource, media, audit, controls, callRepo };
+  return {
+    service,
+    call,
+    dataSource,
+    media,
+    audit,
+    controls,
+    gateway,
+    callRepo,
+  };
 }
 
 describe('CallsService stale-call reconciliation', () => {
@@ -172,13 +196,16 @@ describe('CallsService stale-call reconciliation', () => {
 
 describe('CallsService end()', () => {
   it('ends an active call, stops recording, tears down the room, and audits it', async () => {
-    const { service, call, media, controls, audit } = createHarness({
+    const { service, call, media, controls, audit, gateway } = createHarness({
       call: {
         id: 'call-4',
         organizationId: 'org-1',
         status: CallStatus.Active,
         roomName: 'consultation-call-4',
+        initiatedByDeviceId: 'device-host',
       },
+      participantDeviceIds: ['device-joined', 'device-host'],
+      invitedDeviceIds: ['device-ringing', 'device-joined'],
       recordingJob: { egressId: 'egress-4' },
     });
 
@@ -186,8 +213,25 @@ describe('CallsService end()', () => {
 
     expect(call.status).toBe(CallStatus.Ended);
     expect(call.endReason).toBe('host_ended');
+    expect(gateway.publishDeviceEvent).toHaveBeenCalledTimes(3);
+    for (const deviceId of ['device-host', 'device-joined', 'device-ringing']) {
+      expect(gateway.publishDeviceEvent).toHaveBeenCalledWith(
+        deviceId,
+        'org-1',
+        'call.ended',
+        expect.objectContaining({
+          callId: 'call-4',
+          status: CallStatus.Ended,
+          endReason: 'host_ended',
+          endedAt: call.endedAt!.toISOString(),
+        }),
+      );
+    }
     expect(media.stopRecording).toHaveBeenCalledWith('egress-4');
     expect(media.endRoom).toHaveBeenCalledWith('consultation-call-4');
+    expect(gateway.publishDeviceEvent.mock.invocationCallOrder[0]).toBeLessThan(
+      media.endRoom.mock.invocationCallOrder[0],
+    );
     expect(controls.closeForCall).toHaveBeenCalledWith(
       'org-1',
       'call-4',
@@ -199,7 +243,7 @@ describe('CallsService end()', () => {
   });
 
   it('is a no-op for a call that has already ended', async () => {
-    const { service, call, audit, dataSource } = createHarness({
+    const { service, call, audit, dataSource, gateway } = createHarness({
       call: {
         id: 'call-5',
         organizationId: 'org-1',
@@ -214,6 +258,33 @@ describe('CallsService end()', () => {
     expect(dataSource.transaction).toHaveBeenCalled();
     expect(call.status).toBe(CallStatus.Ended);
     expect(audit.record).not.toHaveBeenCalled();
+    expect(gateway.publishDeviceEvent).not.toHaveBeenCalled();
+  });
+
+  it('keeps the ended call authoritative when notification and cleanup fail', async () => {
+    const { service, call, gateway, media, controls, audit } = createHarness({
+      call: {
+        id: 'call-9',
+        organizationId: 'org-1',
+        status: CallStatus.Active,
+        roomName: 'consultation-call-9',
+      },
+      invitedDeviceIds: ['device-9'],
+      recordingJob: { egressId: 'egress-9' },
+    });
+    gateway.publishDeviceEvent.mockRejectedValueOnce(new Error('redis down'));
+    controls.closeForCall.mockRejectedValueOnce(new Error('control cleanup'));
+    media.stopRecording.mockRejectedValueOnce(new Error('egress cleanup'));
+    media.endRoom.mockRejectedValueOnce(new Error('livekit cleanup'));
+
+    await expect(
+      service.end('org-1', 'call-9', { id: 'user-1' }),
+    ).resolves.toMatchObject({ status: CallStatus.Ended });
+
+    expect(call.endReason).toBe('host_ended');
+    expect(audit.record).toHaveBeenCalledWith(
+      expect.objectContaining({ action: 'call.end' }),
+    );
   });
 });
 

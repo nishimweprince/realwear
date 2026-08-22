@@ -40,6 +40,7 @@ export function ConsultationRoomPage() {
   >(null);
   const [devices, setDevices] = useState<DeviceSelection | null>(null);
   const [captureMessage, setCaptureMessage] = useState<string | null>(null);
+  const [remoteEndDetected, setRemoteEndDetected] = useState(false);
   const call = useQuery({
     queryKey: ["call", id],
     queryFn: async () => (await api.get<Call>(`/calls/${id}`)).data,
@@ -223,6 +224,28 @@ export function ConsultationRoomPage() {
     );
   }
 
+  if (remoteEndDetected) {
+    return (
+      <div
+        role="status"
+        className="mx-auto grid min-h-56 max-w-2xl place-items-center panel p-6 text-center"
+      >
+        <div>
+          <LoaderCircle
+            className="mx-auto animate-spin text-[#3f7ca6]"
+            size={26}
+          />
+          <h1 className="mt-3 text-xl font-medium text-[#173b57]">
+            Consultation ended
+          </h1>
+          <p className="mt-2 text-[12px] text-[#667987]">
+            Loading the final session details…
+          </p>
+        </div>
+      </div>
+    );
+  }
+
   if (!connection || !devices) {
     return (
       <div className="space-y-5">
@@ -307,6 +330,11 @@ export function ConsultationRoomPage() {
               connection={connection}
               devices={devices}
               ending={end.isPending}
+              onRoomEnded={() => {
+                setRemoteEndDetected(true);
+                setConnection(null);
+                void call.refetch();
+              }}
               onEnd={() => end.mutate()}
             >
               {captureControl}

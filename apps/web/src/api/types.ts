@@ -332,6 +332,13 @@ export interface CallRingPayload {
   expiresInSeconds: number;
 }
 
+export interface CallEndedPayload {
+  callId: string;
+  status: "ended" | "failed";
+  endReason: string | null;
+  endedAt: string;
+}
+
 export interface DeviceGatewayReadyMessage {
   type: "gateway.ready";
   heartbeatIntervalSeconds: number;

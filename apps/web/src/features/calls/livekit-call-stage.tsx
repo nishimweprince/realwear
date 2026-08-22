@@ -25,7 +25,12 @@ import {
   TriangleAlert,
   UserRound,
 } from "lucide-react";
-import { ConnectionQuality, ConnectionState, Track } from "livekit-client";
+import {
+  ConnectionQuality,
+  ConnectionState,
+  DisconnectReason,
+  Track,
+} from "livekit-client";
 import {
   Component,
   useEffect,
@@ -79,6 +84,7 @@ interface LiveKitCallStageProps {
   onEnd: () => void;
   ending: boolean;
   endLabel?: string;
+  onRoomEnded?: () => void;
   children?: ReactNode;
 }
 
@@ -97,6 +103,7 @@ function LiveKitRoomStage({
   onEnd,
   ending,
   endLabel = "End for everyone",
+  onRoomEnded,
   children,
 }: LiveKitCallStageProps) {
   // Bumping this remounts LiveKitRoom for a clean retry after a connection
@@ -104,6 +111,8 @@ function LiveKitRoomStage({
   // connection can fail for reasons a fresh attempt sometimes resolves
   // (a transient blip), separate from whatever room token is in use.
   const [attempt, setAttempt] = useState(0);
+  const [roomEnded, setRoomEnded] = useState(false);
+  if (roomEnded) return <EndedMediaState />;
   return (
     <LiveKitRoom
       key={attempt}
@@ -119,6 +128,15 @@ function LiveKitRoomStage({
           : false
       }
       options={{ adaptiveStream: true, dynacast: true }}
+      onDisconnected={(reason) => {
+        if (
+          reason === DisconnectReason.ROOM_DELETED ||
+          reason === DisconnectReason.ROOM_CLOSED
+        ) {
+          setRoomEnded(true);
+          onRoomEnded?.();
+        }
+      }}
       className="contents"
     >
       <LiveRoomContents
@@ -133,6 +151,25 @@ function LiveKitRoomStage({
       </LiveRoomContents>
       <RoomAudioRenderer />
     </LiveKitRoom>
+  );
+}
+
+function EndedMediaState() {
+  return (
+    <div
+      role="status"
+      className="grid min-h-[360px] place-items-center rounded-xl border border-[#315c77] bg-[#112f43] p-6 text-center shadow-[0_20px_54px_rgba(23,59,87,.16)]"
+    >
+      <div>
+        <PhoneOff className="mx-auto text-[#83b6c3]" size={30} aria-hidden />
+        <p className="mt-3 text-[13px] font-medium text-white">
+          Consultation ended
+        </p>
+        <p className="mt-2 text-[11px] text-[#c2d1db]">
+          Closing the media session…
+        </p>
+      </div>
+    </div>
   );
 }
 

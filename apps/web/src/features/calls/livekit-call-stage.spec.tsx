@@ -1,6 +1,10 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ConnectionQuality, ConnectionState } from "livekit-client";
+import {
+  ConnectionQuality,
+  ConnectionState,
+  DisconnectReason,
+} from "livekit-client";
 import type { Call } from "../../api/types";
 import { LiveKitCallStage, LiveRoomContents } from "./livekit-call-stage";
 
@@ -16,13 +20,22 @@ const state = vi.hoisted(() => ({
   quality: "good" as ConnectionQuality,
   qualityParticipant: undefined as unknown,
   renderError: false,
+  onDisconnected: undefined as
+    ((reason?: DisconnectReason) => void) | undefined,
   mounts: 0,
 }));
 
 vi.mock("@livekit/components-react", async () => {
   const React = await import("react");
   return {
-    LiveKitRoom: ({ children }: { children: React.ReactNode }) => {
+    LiveKitRoom: ({
+      children,
+      onDisconnected,
+    }: {
+      children: React.ReactNode;
+      onDisconnected?: (reason?: DisconnectReason) => void;
+    }) => {
+      state.onDisconnected = onDisconnected;
       React.useEffect(() => {
         state.mounts += 1;
       }, []);
@@ -67,6 +80,7 @@ beforeEach(() => {
   state.quality = ConnectionQuality.Good;
   state.qualityParticipant = undefined;
   state.renderError = false;
+  state.onDisconnected = undefined;
   state.mounts = 0;
 });
 
@@ -164,6 +178,61 @@ describe("LiveRoomContents connection recovery", () => {
     act(() => vi.advanceTimersByTime(1_500));
     fireEvent.click(screen.getByRole("button", { name: /try again/i }));
     expect(state.mounts).toBe(2);
+  });
+
+  it.each([DisconnectReason.ROOM_DELETED, DisconnectReason.ROOM_CLOSED])(
+    "treats terminal LiveKit disconnect reason %s as an ended consultation",
+    (reason) => {
+      const roomEnded = vi.fn();
+      render(
+        <LiveKitCallStage
+          call={call}
+          connection={
+            {
+              token: "token",
+              url: "wss://media.example.test",
+            } as never
+          }
+          devices={{}}
+          onEnd={vi.fn()}
+          onRoomEnded={roomEnded}
+          ending={false}
+        />,
+      );
+
+      act(() => state.onDisconnected?.(reason));
+
+      expect(roomEnded).toHaveBeenCalledOnce();
+      expect(screen.getByText("Consultation ended")).toBeVisible();
+      act(() => vi.advanceTimersByTime(2_000));
+      expect(
+        screen.queryByText("Could not connect the media session"),
+      ).not.toBeInTheDocument();
+    },
+  );
+
+  it("keeps a non-terminal LiveKit disconnect in the recovery path", () => {
+    const roomEnded = vi.fn();
+    render(
+      <LiveKitCallStage
+        call={call}
+        connection={
+          {
+            token: "token",
+            url: "wss://media.example.test",
+          } as never
+        }
+        devices={{}}
+        onEnd={vi.fn()}
+        onRoomEnded={roomEnded}
+        ending={false}
+      />,
+    );
+
+    act(() => state.onDisconnected?.(DisconnectReason.SIGNAL_CLOSE));
+
+    expect(roomEnded).not.toHaveBeenCalled();
+    expect(screen.queryByText("Consultation ended")).not.toBeInTheDocument();
   });
 
   it("contains LiveKit render failures inside a recoverable media panel", () => {
