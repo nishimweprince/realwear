@@ -239,6 +239,27 @@ describe('Consultation platform vertical slice (e2e)', () => {
       .expect(403);
   });
 
+  it('keeps the role registry compact and loads one permission ledger on demand', async () => {
+    const roles = await authenticated(northstar)
+      .get('/api/v1/roles')
+      .expect(200);
+    const operatorRole = roles.body.find(
+      (role: { name: string }) => role.name === 'Operator',
+    );
+    expect(operatorRole).toEqual(
+      expect.objectContaining({
+        id: expect.any(String),
+        permissionCount: expect.any(Number),
+      }),
+    );
+    expect(operatorRole).not.toHaveProperty('permissions');
+
+    const detail = await authenticated(northstar)
+      .get(`/api/v1/roles/${operatorRole.id}`)
+      .expect(200);
+    expect(detail.body.permissions).toHaveLength(operatorRole.permissionCount);
+  });
+
   it('runs an invited call through verified participant events and screenshot finalization', async () => {
     const created = await authenticated(operator)
       .post('/api/v1/calls')

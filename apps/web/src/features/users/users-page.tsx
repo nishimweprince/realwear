@@ -5,7 +5,7 @@ import { Pencil, Plus, Send, Trash2, XCircle } from "lucide-react";
 import { useMemo, useState } from "react";
 import { FormProvider, useForm } from "react-hook-form";
 import { api, apiErrorMessage } from "../../api/client";
-import type { Role, User } from "../../api/types";
+import type { RoleSummary, User } from "../../api/types";
 import { DataTable } from "../../components/data-table/data-table";
 import { useTableState } from "../../components/data-table/use-table-state";
 import {
@@ -35,7 +35,7 @@ export function UsersPage() {
   const users = usePageQuery<User>("users", "/users", tableState);
   const roles = useQuery({
     queryKey: ["roles"],
-    queryFn: async () => (await api.get<Role[]>("/roles")).data,
+    queryFn: async () => (await api.get<RoleSummary[]>("/roles")).data,
   });
   const remove = useMutation({
     mutationFn: (id: string) => api.delete("/users/" + id),
@@ -271,7 +271,7 @@ function UserDialog({
   onSaved,
 }: {
   user: User | null;
-  roles: Role[];
+  roles: RoleSummary[];
   currentUserId?: string;
   protectLastAdmin: boolean;
   onSaved: () => void;

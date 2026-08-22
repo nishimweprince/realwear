@@ -1,11 +1,23 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Check, Pencil, Plus, Shield, Trash2 } from "lucide-react";
+import type { ColumnDef } from "@tanstack/react-table";
+import {
+  ArrowRight,
+  CircleCheck,
+  KeyRound,
+  Pencil,
+  Plus,
+  ShieldCheck,
+  Trash2,
+} from "lucide-react";
 import { useMemo, useState } from "react";
 import { FormProvider, useForm } from "react-hook-form";
+import { useNavigate } from "react-router-dom";
 import { z } from "zod";
 import { api, apiErrorMessage } from "../../api/client";
-import type { Permission, Role } from "../../api/types";
+import type { PageMeta, Role, RoleSummary } from "../../api/types";
+import { DataTable } from "../../components/data-table/data-table";
+import { useTableState } from "../../components/data-table/use-table-state";
 import {
   FormError,
   TextareaField,
@@ -13,11 +25,9 @@ import {
 } from "../../components/form/fields";
 import { PageHeader } from "../../components/layout/page-header";
 import { Can } from "../../components/permissions/can";
-import { ErrorState, LoadingState } from "../../components/state/state-panel";
 import { Button } from "../../components/ui/button";
 import { ConfirmationDialog } from "../../components/ui/confirmation-dialog";
 import { Dialog, DialogContent } from "../../components/ui/dialog";
-import { cn } from "../../lib/utils";
 
 const roleSchema = z.object({
   name: z.string().min(2, "Enter a role name"),
@@ -26,69 +36,130 @@ const roleSchema = z.object({
 type RoleForm = z.infer<typeof roleSchema>;
 
 export function RolesPage() {
+  const navigate = useNavigate();
   const queryClient = useQueryClient();
+  const [state, setState] = useTableState("name:asc");
+  const [editing, setEditing] = useState<RoleSummary | null>(null);
+  const [formOpen, setFormOpen] = useState(false);
+  const [createdRole, setCreatedRole] = useState<RoleSummary | null>(null);
   const roles = useQuery({
     queryKey: ["roles"],
-    queryFn: async () => (await api.get<Role[]>("/roles")).data,
-  });
-  const permissions = useQuery({
-    queryKey: ["permissions"],
-    queryFn: async () => (await api.get<Permission[]>("/permissions")).data,
-  });
-  const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [permissionDraft, setPermissionDraft] = useState<{
-    roleId: string;
-    ids: string[];
-  } | null>(null);
-  const [editing, setEditing] = useState<Role | null>(null);
-  const [open, setOpen] = useState(false);
-  const selectedRole =
-    roles.data?.find((role) => role.id === selectedId) ?? roles.data?.[0];
-  const selectedPermissions = selectedRole
-    ? permissionDraft?.roleId === selectedRole.id
-      ? permissionDraft.ids
-      : selectedRole.permissions.map((permission) => permission.id)
-    : [];
-
-  const savePermissions = useMutation({
-    mutationFn: () =>
-      api.put("/roles/" + selectedRole!.id + "/permissions", {
-        permissionIds: selectedPermissions,
-      }),
-    onSuccess: async () => {
-      setPermissionDraft(null);
-      await queryClient.invalidateQueries({ queryKey: ["roles"] });
-    },
+    queryFn: async () => (await api.get<RoleSummary[]>("/roles")).data,
   });
   const remove = useMutation({
     mutationFn: (id: string) => api.delete("/roles/" + id),
     onSuccess: async () => {
-      setSelectedId(null);
       await queryClient.invalidateQueries({ queryKey: ["roles"] });
     },
   });
-  const grouped = useMemo(() => {
-    return (permissions.data ?? []).reduce<Record<string, Permission[]>>(
-      (result, permission) => {
-        (result[permission.resource] ??= []).push(permission);
-        return result;
+  const page = useMemo(
+    () => getRolePage(roles.data ?? [], state),
+    [roles.data, state],
+  );
+  const columns = useMemo<ColumnDef<RoleSummary>[]>(
+    () => [
+      {
+        accessorKey: "name",
+        header: "Role",
+        cell: ({ row }) => (
+          <div className="min-w-44">
+            <div className="flex items-center gap-2 font-medium text-[#173b57]">
+              <ShieldCheck size={16} className="shrink-0 text-[#667987]" />
+              {row.original.name}
+              {row.original.isSystem && (
+                <span className="equipment-label rounded border border-[#c7d5de] bg-[#f6f9fb] px-1.5 py-0.5 text-[#667987]">
+                  Starter
+                </span>
+              )}
+            </div>
+          </div>
+        ),
       },
-      {},
-    );
-  }, [permissions.data]);
+      {
+        accessorKey: "description",
+        header: "Responsibility",
+        cell: ({ getValue }) => (
+          <span className="block max-w-xl text-[13px] text-[#435d70]">
+            {getValue<string>() || "No description recorded"}
+          </span>
+        ),
+      },
+      {
+        id: "permissionCount",
+        header: "Permissions",
+        enableSorting: true,
+        cell: ({ row }) => (
+          <div className="flex items-center gap-2 whitespace-nowrap">
+            <KeyRound size={15} className="text-[#667987]" />
+            <span>{row.original.permissionCount}</span>
+          </div>
+        ),
+      },
+      {
+        id: "actions",
+        header: "Actions",
+        enableHiding: false,
+        enableSorting: false,
+        cell: ({ row }) => (
+          <div className="flex justify-end gap-1">
+            <Button
+              size="sm"
+              variant="secondary"
+              onClick={() => navigate(`/roles/${row.original.id}/permissions`)}
+            >
+              <KeyRound size={15} />
+              Permissions
+            </Button>
+            <Can permission="role.update">
+              <Button
+                size="icon"
+                variant="quiet"
+                aria-label={`Edit ${row.original.name}`}
+                onClick={() => {
+                  setEditing(row.original);
+                  setFormOpen(true);
+                }}
+              >
+                <Pencil size={16} />
+              </Button>
+            </Can>
+            {!row.original.isSystem && (
+              <Can permission="role.delete">
+                <ConfirmationDialog
+                  trigger={
+                    <Button
+                      size="icon"
+                      variant="quiet"
+                      aria-label={`Delete ${row.original.name}`}
+                    >
+                      <Trash2 size={16} />
+                    </Button>
+                  }
+                  title={`Delete ${row.original.name}?`}
+                  description="People assigned only to this role will lose its permissions. Historical audit records remain."
+                  onConfirm={() => remove.mutate(row.original.id)}
+                />
+              </Can>
+            )}
+          </div>
+        ),
+      },
+    ],
+    [navigate, remove],
+  );
 
   return (
     <div className="space-y-6">
       <PageHeader
-        eyebrow="Authorization map"
-        title="Roles and permissions"
-        description="Bundle concrete control-plane actions into roles, then assign those roles to people."
+        eyebrow="Authorization registry"
+        title="Roles"
+        description="Find and maintain responsibility bundles here. Permission assignment lives in each role’s dedicated ledger."
         actions={
           <Can permission="role.create">
             <Button
               onClick={() => {
                 setEditing(null);
-                setOpen(true);
+                setFormOpen(true);
               }}
             >
               <Plus size={16} />
@@ -97,199 +168,83 @@ export function RolesPage() {
           </Can>
         }
       />
-      {roles.isPending || permissions.isPending ? (
-        <div className="panel">
-          <LoadingState />
-        </div>
-      ) : roles.isError || permissions.isError ? (
-        <div className="panel">
-          <ErrorState
-            onRetry={() => {
-              void roles.refetch();
-              void permissions.refetch();
-            }}
-          />
-        </div>
-      ) : (
-        <div className="grid items-start gap-4 xl:grid-cols-[240px_minmax(0,1fr)]">
-          <section className="panel h-fit overflow-hidden">
-            <div className="panel-label">Role catalog</div>
-            <div className="space-y-1.5 p-2">
-              {roles.data.map((role) => (
-                <button
-                  key={role.id}
-                  type="button"
-                  aria-pressed={selectedRole?.id === role.id}
-                  onClick={() => {
-                    setSelectedId(role.id);
-                    setPermissionDraft(null);
-                  }}
-                  className={cn(
-                    "flex w-full cursor-pointer items-start gap-2.5 rounded-md border px-3 py-3 text-left transition-colors",
-                    selectedRole?.id === role.id
-                      ? "border-[#9ebdd0] bg-[#edf4f8]"
-                      : "border-transparent bg-white hover:border-[#d7e1e8] hover:bg-[#f6f9fb]",
-                  )}
-                >
-                  <Shield
-                    size={16}
-                    className="mt-0.5 shrink-0 text-[#667987]"
-                  />
-                  <span className="min-w-0">
-                    <span className="flex items-center gap-2 text-[13px] font-normal text-[#173b57]">
-                      {role.name}
-                      {role.isSystem && (
-                        <span className="equipment-label text-[#667987]">
-                          Starter
-                        </span>
-                      )}
-                    </span>
-                    <span className="mt-0.5 block text-[11px] text-[#667987]">
-                      {role.permissions.length} permissions
-                    </span>
-                  </span>
-                </button>
-              ))}
-            </div>
-          </section>
+      <DataTable
+        data={page.data}
+        columns={columns}
+        meta={page.meta}
+        state={state}
+        onStateChange={setState}
+        loading={roles.isPending}
+        error={roles.isError}
+        onRetry={() => void roles.refetch()}
+        searchPlaceholder="Search roles"
+        emptyTitle={state.search ? "No matching roles" : "No roles yet"}
+        emptyDescription={
+          state.search
+            ? "Try a different role name or responsibility."
+            : "Add the first role, then choose the permissions it grants."
+        }
+      />
 
-          {selectedRole && (
-            <section className="panel overflow-hidden">
-              <div className="flex flex-col justify-between gap-4 border-b border-[#d7e1e8] p-4 sm:flex-row sm:items-start">
-                <div>
-                  <div className="equipment-label text-[#667987]">
-                    Permission matrix
-                  </div>
-                  <h2 className="mt-2 text-xl font-medium text-[#173b57]">
-                    {selectedRole.name}
-                  </h2>
-                  <p className="mt-1 max-w-xl text-[13px] text-[#667987]">
-                    {selectedRole.description || "No role description"}
-                  </p>
-                </div>
-                <div className="flex gap-1">
-                  <Can permission="role.update">
-                    <Button
-                      size="icon"
-                      variant="quiet"
-                      aria-label="Edit role details"
-                      onClick={() => {
-                        setEditing(selectedRole);
-                        setOpen(true);
-                      }}
-                    >
-                      <Pencil size={16} />
-                    </Button>
-                  </Can>
-                  {!selectedRole.isSystem && (
-                    <Can permission="role.delete">
-                      <ConfirmationDialog
-                        trigger={
-                          <Button
-                            size="icon"
-                            variant="quiet"
-                            aria-label="Delete role"
-                          >
-                            <Trash2 size={16} />
-                          </Button>
-                        }
-                        title="Delete this role?"
-                        description="Users assigned only to this role will lose its permissions."
-                        onConfirm={() => remove.mutate(selectedRole.id)}
-                      />
-                    </Can>
-                  )}
-                </div>
-              </div>
-              <div className="grid items-start gap-3 bg-[#f6f9fb] p-3 sm:grid-cols-2 2xl:grid-cols-3">
-                {Object.entries(grouped).map(([resource, entries]) => (
-                  <section
-                    key={resource}
-                    className="rounded-md border border-[#d7e1e8] bg-white p-3"
-                  >
-                    <h3 className="text-base font-medium capitalize text-[#173b57]">
-                      {resource.replace(/([A-Z])/g, " $1")}
-                    </h3>
-                    <div className="mt-2 space-y-1.5">
-                      {entries.map((permission) => {
-                        const checked = selectedPermissions.includes(
-                          permission.id,
-                        );
-                        return (
-                          <label
-                            key={permission.id}
-                            className={cn(
-                              "grid cursor-pointer grid-cols-[16px_minmax(0,1fr)] items-start gap-2.5 rounded-md border p-2.5",
-                              checked
-                                ? "border-[#a9c5d6] bg-[#edf4f8]"
-                                : "border-[#d7e1e8] hover:bg-[#f7fafb]",
-                            )}
-                          >
-                            <span
-                              className={cn(
-                                "mt-0.5 grid size-4 shrink-0 place-items-center rounded-sm border",
-                                checked
-                                  ? "border-[#3f7ca6] bg-[#3f7ca6] text-white"
-                                  : "border-[#91a5b2] bg-white",
-                              )}
-                            >
-                              {checked && <Check size={12} />}
-                            </span>
-                            <input
-                              type="checkbox"
-                              className="sr-only"
-                              checked={checked}
-                              onChange={(event) =>
-                                setPermissionDraft({
-                                  roleId: selectedRole.id,
-                                  ids: event.target.checked
-                                    ? [...selectedPermissions, permission.id]
-                                    : selectedPermissions.filter(
-                                        (id) => id !== permission.id,
-                                      ),
-                                })
-                              }
-                            />
-                            <span>
-                              <span className="block text-[13px] font-normal capitalize text-[#173b57]">
-                                {permission.action}
-                              </span>
-                              <span className="mt-0.5 block truncate text-[11px] text-[#667987]">
-                                {permission.key}
-                              </span>
-                            </span>
-                          </label>
-                        );
-                      })}
-                    </div>
-                  </section>
-                ))}
-              </div>
-              <Can permission="role.update">
-                <div className="flex items-center justify-between gap-4 border-t border-[#d7e1e8] bg-[#f9fbfc] p-4">
-                  <span className="text-[13px] text-[#667987]">
-                    {selectedPermissions.length} permissions selected
-                  </span>
-                  <Button
-                    onClick={() => savePermissions.mutate()}
-                    disabled={savePermissions.isPending}
-                  >
-                    {savePermissions.isPending ? "Saving…" : "Save permissions"}
-                  </Button>
-                </div>
-              </Can>
-            </section>
-          )}
-        </div>
-      )}
-      <Dialog open={open} onOpenChange={setOpen}>
+      <Dialog open={formOpen} onOpenChange={setFormOpen}>
         <RoleDialog
           role={editing}
-          onSaved={() => {
-            setOpen(false);
+          onSaved={(savedRole) => {
+            setFormOpen(false);
             void queryClient.invalidateQueries({ queryKey: ["roles"] });
+            if (!editing) setCreatedRole(savedRole);
           }}
         />
+      </Dialog>
+
+      <Dialog
+        open={Boolean(createdRole)}
+        onOpenChange={(nextOpen) => {
+          if (!nextOpen) setCreatedRole(null);
+        }}
+      >
+        {createdRole && (
+          <DialogContent
+            title="Role created"
+            description={`${createdRole.name} is ready. It does not grant access until you choose its permissions.`}
+          >
+            <div className="p-5">
+              <div className="flex items-start gap-3 rounded-md border border-[#b9d6d0] bg-[#eef7f5] p-4">
+                <CircleCheck
+                  size={21}
+                  className="mt-0.5 shrink-0 text-[#356e66]"
+                />
+                <div>
+                  <p className="font-medium text-[#173b57]">
+                    Continue with access design
+                  </p>
+                  <p className="mt-1 text-[13px] leading-5 text-[#536c7d]">
+                    Open the permission ledger to search, filter, and grant the
+                    actions this role needs.
+                  </p>
+                </div>
+              </div>
+              <div className="mt-5 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+                <Button
+                  variant="secondary"
+                  onClick={() => setCreatedRole(null)}
+                >
+                  Back to roles
+                </Button>
+                <Button
+                  onClick={() => {
+                    const destination = `/roles/${createdRole.id}/permissions`;
+                    setCreatedRole(null);
+                    navigate(destination);
+                  }}
+                >
+                  Manage permissions
+                  <ArrowRight size={16} />
+                </Button>
+              </div>
+            </div>
+          </DialogContent>
+        )}
       </Dialog>
     </div>
   );
@@ -299,18 +254,28 @@ function RoleDialog({
   role,
   onSaved,
 }: {
-  role: Role | null;
-  onSaved: () => void;
+  role: RoleSummary | null;
+  onSaved: (role: RoleSummary) => void;
 }) {
   const methods = useForm<RoleForm>({
     resolver: zodResolver(roleSchema),
     values: { name: role?.name ?? "", description: role?.description ?? "" },
   });
   const save = useMutation({
-    mutationFn: (values: RoleForm) =>
-      role
-        ? api.patch("/roles/" + role.id, values)
-        : api.post("/roles", values),
+    mutationFn: async (values: RoleForm) => {
+      const saved = (
+        await (role
+          ? api.patch<Role>("/roles/" + role.id, values)
+          : api.post<Role>("/roles", values))
+      ).data;
+      return {
+        id: saved.id,
+        name: saved.name,
+        description: saved.description,
+        isSystem: saved.isSystem,
+        permissionCount: saved.permissions.length,
+      };
+    },
     onSuccess: onSaved,
     onError: (error) =>
       methods.setError("root", { message: apiErrorMessage(error) }),
@@ -318,7 +283,7 @@ function RoleDialog({
   return (
     <DialogContent
       title={role ? "Edit role" : "Add role"}
-      description="Name the role by the responsibility people recognize."
+      description="Name the role by the responsibility people recognize. Permissions are managed after the role exists."
     >
       <FormProvider {...methods}>
         <form
@@ -330,11 +295,59 @@ function RoleDialog({
           <FormError message={methods.formState.errors.root?.message} />
           <div className="flex justify-end border-t border-[#d7e1e8] pt-4">
             <Button type="submit" disabled={save.isPending}>
-              {save.isPending ? "Saving…" : "Save role"}
+              {save.isPending
+                ? "Saving…"
+                : role
+                  ? "Save changes"
+                  : "Create role"}
             </Button>
           </div>
         </form>
       </FormProvider>
     </DialogContent>
   );
+}
+
+function getRolePage(
+  roles: RoleSummary[],
+  state: { page: number; pageSize: number; search: string; sort: string },
+) {
+  const search = state.search.trim().toLocaleLowerCase();
+  const filtered = search
+    ? roles.filter((role) =>
+        `${role.name} ${role.description}`.toLocaleLowerCase().includes(search),
+      )
+    : [...roles];
+  const [sortKey, direction] = state.sort.split(":");
+  const multiplier = direction === "desc" ? -1 : 1;
+  filtered.sort((left, right) => {
+    const leftValue =
+      sortKey === "permissionCount"
+        ? left.permissionCount
+        : sortKey === "description"
+          ? left.description
+          : left.name;
+    const rightValue =
+      sortKey === "permissionCount"
+        ? right.permissionCount
+        : sortKey === "description"
+          ? right.description
+          : right.name;
+    return (
+      String(leftValue).localeCompare(String(rightValue), undefined, {
+        numeric: true,
+        sensitivity: "base",
+      }) * multiplier
+    );
+  });
+  const pageCount = Math.max(Math.ceil(filtered.length / state.pageSize), 1);
+  const page = Math.min(state.page, pageCount);
+  const start = (page - 1) * state.pageSize;
+  const meta: PageMeta = {
+    page,
+    pageSize: state.pageSize,
+    total: filtered.length,
+    pageCount,
+  };
+  return { data: filtered.slice(start, start + state.pageSize), meta };
 }

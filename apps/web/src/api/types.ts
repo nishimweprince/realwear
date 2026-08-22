@@ -28,11 +28,15 @@ export interface EntityBase {
   updatedAt: string;
 }
 
-export interface Role {
+export interface RoleSummary {
   id: string;
   name: string;
   description: string;
   isSystem: boolean;
+  permissionCount: number;
+}
+
+export interface Role extends Omit<RoleSummary, "permissionCount"> {
   permissions: Permission[];
 }
 

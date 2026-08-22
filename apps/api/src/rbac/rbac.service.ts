@@ -27,11 +27,15 @@ export class RbacService {
     return this.permissions.find({ order: { resource: 'ASC', action: 'ASC' } });
   }
 
-  listRoles(organizationId: string) {
-    return this.roles.find({
-      where: { organizationId },
-      order: { isSystem: 'DESC', name: 'ASC' },
-    });
+  async listRoles(organizationId: string) {
+    const roles = await this.roles
+      .createQueryBuilder('role')
+      .loadRelationCountAndMap('role.permissionCount', 'role.permissions')
+      .where('role.organizationId = :organizationId', { organizationId })
+      .orderBy('role.isSystem', 'DESC')
+      .addOrderBy('role.name', 'ASC')
+      .getMany();
+    return roles as Array<Role & { permissionCount: number }>;
   }
 
   async getRole(organizationId: string, id: string) {

@@ -38,6 +38,12 @@ export class RbacController {
     return this.rbac.listRoles(this.tenant.organizationId);
   }
 
+  @Get('roles/:id')
+  @RequirePermissions('role.read')
+  role(@Param('id') id: string) {
+    return this.rbac.getRole(this.tenant.organizationId, id);
+  }
+
   @Post('roles')
   @RequirePermissions('role.create')
   createRole(@Body() input: CreateRoleDto) {

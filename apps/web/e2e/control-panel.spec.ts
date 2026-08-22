@@ -17,10 +17,13 @@ async function signIn(
   await expect(page).toHaveURL(/\/$/);
 }
 
-test("administrator can complete contact CRUD", async ({ page }) => {
+test("administrator can complete contact CRUD and role permission onboarding", async ({
+  page,
+}) => {
   const suffix = Date.now().toString().slice(-7);
   const originalName = `Browser Contact ${suffix}`;
   const updatedName = `Updated Contact ${suffix}`;
+  const roleName = `Browser reviewer ${suffix}`;
 
   await signIn(page);
 
@@ -40,6 +43,39 @@ test("administrator can complete contact CRUD", async ({ page }) => {
   await page.getByRole("button", { name: `Delete ${updatedName}` }).click();
   await page.getByRole("button", { name: "Delete", exact: true }).click();
   await expect(page.getByText(updatedName, { exact: true })).not.toBeVisible();
+
+  await page.getByRole("link", { name: "Roles", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Roles" })).toBeVisible();
+  await expect(page.getByRole("table")).toBeVisible();
+
+  await page.getByRole("button", { name: "Add role" }).click();
+  await page.getByLabel("Role name").fill(roleName);
+  await page
+    .getByLabel("Description")
+    .fill("Reviews consultation records and supporting evidence");
+  await page.getByRole("button", { name: "Create role" }).click();
+  await expect(
+    page.getByRole("heading", { name: "Role created" }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Manage permissions" }).click();
+
+  await expect(page).toHaveURL(/\/roles\/[^/]+\/permissions$/);
+  await expect(page.getByRole("heading", { name: roleName })).toBeVisible();
+  await page
+    .getByPlaceholder("Search permission keys or descriptions")
+    .fill("call.view");
+  await page.getByLabel("Grant call.view").check();
+  await page.getByRole("button", { name: "Save permissions" }).click();
+  await expect(page.getByText(/unsaved change/)).not.toBeVisible();
+  await page.screenshot({
+    path: "../../screenshots/role-permission-ledger-desktop.png",
+    fullPage: true,
+  });
+
+  await page.getByRole("link", { name: "Back to roles" }).click();
+  await page.getByPlaceholder("Search roles").fill(roleName);
+  await expect(page.getByText(roleName, { exact: true })).toBeVisible();
+  await expect(page.getByText("1 record")).toBeVisible();
 });
 
 test("mobile navigation closes after selecting a destination", async ({

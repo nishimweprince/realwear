@@ -52,6 +52,11 @@ const RolesPage = lazy(() =>
     default: module.RolesPage,
   })),
 );
+const RolePermissionsPage = lazy(() =>
+  import("../features/roles/role-permissions-page").then((module) => ({
+    default: module.RolePermissionsPage,
+  })),
+);
 const ContactsPage = lazy(() =>
   import("../features/contacts/contacts-page").then((module) => ({
     default: module.ContactsPage,
@@ -269,6 +274,14 @@ export const router = createBrowserRouter([
         element: (
           <PermissionRoute permission="role.read">
             <RolesPage />
+          </PermissionRoute>
+        ),
+      },
+      {
+        path: "roles/:roleId/permissions",
+        element: (
+          <PermissionRoute permission="role.read">
+            <RolePermissionsPage />
           </PermissionRoute>
         ),
       },
