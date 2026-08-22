@@ -32,6 +32,7 @@ import { Button } from "../../components/ui/button";
 import { cn, describeEndReason, formatDuration } from "../../lib/utils";
 import { useActiveConsultation } from "./active-consultation-context";
 import { AssetGallery } from "./asset-gallery";
+import { captureConsultationSurface } from "./capture-consultation-surface";
 import { DevicePreflight, type DeviceSelection } from "./device-preflight";
 import { FakeCallStage } from "./fake-call-stage";
 import { ConnectedLiveKitCallStage } from "./livekit-call-stage";
@@ -149,6 +150,13 @@ function ConsultationRoom({ id }: { id: string | undefined }) {
       if (!id || !connection)
         throw new Error("The media room is not connected");
       setCaptureMessage(null);
+      const surface = workspaceRef.current?.querySelector<HTMLElement>(
+        "[data-consultation-capture-surface='true']",
+      );
+      if (!surface) {
+        throw new Error("The call screen is not available to capture");
+      }
+      const blob = await captureConsultationSurface(surface);
       const pending = (
         await api.post<ScreenshotRequest>(`/calls/${id}/screenshots`)
       ).data;
@@ -170,26 +178,6 @@ function ConsultationRoom({ id }: { id: string | undefined }) {
         return;
       }
 
-      const video = document.querySelector<HTMLVideoElement>(
-        "video[data-consultation-video='true']",
-      );
-      if (!video || !video.videoWidth || !video.videoHeight) {
-        throw new Error("No active video tile is available to capture");
-      }
-      const canvas = document.createElement("canvas");
-      canvas.width = video.videoWidth;
-      canvas.height = video.videoHeight;
-      const context = canvas.getContext("2d");
-      if (!context) throw new Error("Screenshot capture is unavailable");
-      context.drawImage(video, 0, 0, canvas.width, canvas.height);
-      const blob = await new Promise<Blob>((resolve, reject) =>
-        canvas.toBlob(
-          (result) =>
-            result ? resolve(result) : reject(new Error("Capture failed")),
-          "image/jpeg",
-          0.9,
-        ),
-      );
       const body = new FormData();
       body.append("file", blob, `consultation-${pending.asset.id}.jpg`);
       body.append("api_key", pending.upload.apiKey);

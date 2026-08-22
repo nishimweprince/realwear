@@ -35,6 +35,7 @@ export function FakeCallStage({
       className={cn(fullscreen && "flex min-h-0 flex-1 flex-col")}
     >
       <div
+        data-consultation-capture-surface="true"
         className={cn(
           "relative overflow-hidden rounded-xl border border-[#315c77] bg-[#112f43] p-3 shadow-[0_20px_54px_rgba(23,59,87,.16)] sm:p-4",
           fullscreen ? "flex min-h-0 flex-1 flex-col" : "min-h-[360px]",
@@ -43,9 +44,13 @@ export function FakeCallStage({
         <div className="mb-3 flex items-center justify-between text-[10px] text-[#c2d1db]">
           <span className="inline-flex items-center gap-2">
             <span className="size-2 rounded-full bg-[#83b6c3]" />
-            Fake media provider connected
+            <span data-consultation-capture-text>
+              Fake media provider connected
+            </span>
           </span>
-          <span>{activeParticipants.length} in room</span>
+          <span data-consultation-capture-text>
+            {activeParticipants.length} in room
+          </span>
         </div>
         <div
           className={cn(
@@ -56,13 +61,17 @@ export function FakeCallStage({
           {activeParticipants.map((participant) => (
             <div
               key={participant.id}
+              data-media-tile="camera"
               className={cn(
                 "relative grid place-items-center overflow-hidden rounded-lg bg-[#173b57] ring-1 ring-white/10",
                 fullscreen ? "min-h-0" : "min-h-[260px]",
               )}
             >
               <div className="text-center text-white">
-                <div className="mx-auto grid size-16 place-items-center rounded-full bg-[#2b6083] text-xl ring-1 ring-[#668ba3]">
+                <div
+                  data-consultation-capture-text
+                  className="mx-auto grid size-16 place-items-center rounded-full bg-[#2b6083] text-xl ring-1 ring-[#668ba3]"
+                >
                   {initials(participant.displayName, "")}
                 </div>
                 <p className="mt-3 inline-flex items-center gap-2 text-[12px] text-[#c2d1db]">
@@ -74,7 +83,10 @@ export function FakeCallStage({
                   Simulated media tile
                 </p>
               </div>
-              <span className="absolute bottom-3 left-3 rounded-full bg-[#112f43]/80 px-2.5 py-1 text-[10px] text-white">
+              <span
+                data-consultation-capture-text
+                className="absolute bottom-3 left-3 rounded-full bg-[#112f43]/80 px-2.5 py-1 text-[10px] text-white"
+              >
                 {participant.displayName}
                 {participant.endpointLabel &&
                   ` — ${participant.endpointLabel}`}{" "}

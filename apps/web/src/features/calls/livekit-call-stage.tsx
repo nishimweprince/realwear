@@ -310,6 +310,7 @@ export function LiveRoomContents({
       data-consultation-stage={fullscreen ? "fullscreen" : "standard"}
     >
       <div
+        data-consultation-capture-surface="true"
         className={cn(
           "relative overflow-hidden rounded-xl border border-[#315c77] bg-[#112f43] p-3 shadow-[0_20px_54px_rgba(23,59,87,.16)] sm:p-4",
           fullscreen ? "flex min-h-0 flex-1 flex-col" : "min-h-[360px]",
@@ -323,10 +324,13 @@ export function LiveRoomContents({
                 connected ? "bg-[#83b6c3]" : "animate-pulse bg-[#d8b774]",
               )}
             />
-            {connected ? "Media connected" : connectionState}
+            <span data-consultation-capture-text>
+              {connected ? "Media connected" : connectionState}
+            </span>
             <QualityIcon quality={quality} />
           </span>
           <span
+            data-consultation-capture-text
             className="max-w-full truncate"
             title={participantNames.join(", ")}
           >
@@ -565,7 +569,6 @@ function MediaTile({
       {isTrackReference(trackRef) ? (
         <VideoTrack
           trackRef={trackRef}
-          data-consultation-video={isScreen ? undefined : "true"}
           className={cn(
             "absolute inset-0 size-full",
             isScreen ? "object-contain" : "object-cover",
@@ -573,7 +576,10 @@ function MediaTile({
         />
       ) : (
         <div className="text-center text-white">
-          <div className="mx-auto grid size-16 place-items-center rounded-full bg-[#2b6083] text-xl ring-1 ring-[#668ba3]">
+          <div
+            data-consultation-capture-text
+            className="mx-auto grid size-16 place-items-center rounded-full bg-[#2b6083] text-xl ring-1 ring-[#668ba3]"
+          >
             {initials(
               trackRef.participant.name ?? trackRef.participant.identity,
               "",
@@ -582,7 +588,10 @@ function MediaTile({
           <p className="mt-3 text-[12px] text-[#c2d1db]">Camera is off</p>
         </div>
       )}
-      <span className="absolute bottom-3 left-3 rounded-full bg-[#112f43]/80 px-2.5 py-1 text-[10px] text-white backdrop-blur-sm">
+      <span
+        data-consultation-capture-text
+        className="absolute bottom-3 left-3 rounded-full bg-[#112f43]/80 px-2.5 py-1 text-[10px] text-white backdrop-blur-sm"
+      >
         {trackRef.participant.name ?? trackRef.participant.identity}
         {trackRef.participant.identity === localIdentity && " · You"}
         {isScreen && " · Screen"}
