@@ -78,8 +78,11 @@ function ConsultationRoom({ id }: { id: string | undefined }) {
     queryKey: ["call-participants", id],
     queryFn: async () =>
       (await api.get<CallParticipant[]>(`/calls/${id}/participants`)).data,
-    enabled: Boolean(connection),
-    refetchInterval: connection ? 3_000 : false,
+    enabled:
+      Boolean(connection) &&
+      ["ringing", "active"].includes(call.data?.status ?? ""),
+    refetchInterval:
+      connection && call.data?.status === "active" ? 3_000 : false,
   });
   const assets = useQuery({
     queryKey: ["call-assets", id],

@@ -41,8 +41,11 @@ function useConsultationQueueQuery(enabled: boolean) {
       (await api.get<ConsultationQueueResponse>("/calls/queue")).data,
     enabled,
     refetchInterval: enabled ? 5_000 : false,
-    staleTime: 0,
-    refetchOnWindowFocus: true,
+    // The room mounts both responsive queue views (one is CSS-hidden). Keep
+    // those observers on one cache window so mounting the second view does
+    // not immediately issue another identical request.
+    staleTime: 4_000,
+    refetchOnWindowFocus: false,
   });
 }
 

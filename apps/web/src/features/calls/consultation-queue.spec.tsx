@@ -139,6 +139,28 @@ describe("ConsultationQueue", () => {
     );
   });
 
+  it("deduplicates the responsive queue observers", async () => {
+    get.mockResolvedValue({
+      data: {
+        serverTime: "2026-08-22T12:00:00.000Z",
+        entries: [entry("next", "Inspect seal wear")],
+      } satisfies ConsultationQueueResponse,
+    });
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    render(
+      <MemoryRouter>
+        <QueryClientProvider client={queryClient}>
+          <ConsultationQueueDrawer />
+          <ConsultationQueue />
+        </QueryClientProvider>
+      </MemoryRouter>,
+    );
+    expect(await screen.findAllByText("Inspect seal wear")).not.toHaveLength(0);
+    await waitFor(() => expect(get).toHaveBeenCalledTimes(1));
+  });
+
   it("marks previously joined work as Rejoin when this client has no room", async () => {
     get.mockResolvedValue({
       data: {
