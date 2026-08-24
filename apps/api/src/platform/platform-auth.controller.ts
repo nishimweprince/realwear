@@ -17,10 +17,12 @@ import { Public } from '../common/decorators/public.decorator';
 import { durationToMilliseconds } from '../auth/duration';
 import {
   AcceptPlatformInvitationDto,
+  PlatformChangePasswordDto,
   PlatformChallengeDto,
   PlatformInvitationTokenDto,
   PlatformLoginDto,
   PlatformMfaVerifyDto,
+  PlatformResetMfaDto,
 } from './dto/platform-auth.dto';
 import {
   CurrentPlatformUser,
@@ -104,6 +106,37 @@ export class PlatformAuthController {
   @Get('me')
   me(@CurrentPlatformUser() user: AuthenticatedPlatformUser) {
     return user;
+  }
+
+  @Get('security')
+  security(@CurrentPlatformUser() user: AuthenticatedPlatformUser) {
+    return this.auth.getSecurityOverview(user);
+  }
+
+  @Post('password/change')
+  @HttpCode(204)
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
+  async changePassword(
+    @Body() input: PlatformChangePasswordDto,
+    @CurrentPlatformUser() user: AuthenticatedPlatformUser,
+    @Req() request: Request,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    await this.auth.changePassword(user, input, this.metadata(request));
+    this.clearRefreshCookie(response);
+  }
+
+  @Post('mfa/reset')
+  @HttpCode(204)
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
+  async resetMfa(
+    @Body() input: PlatformResetMfaDto,
+    @CurrentPlatformUser() user: AuthenticatedPlatformUser,
+    @Req() request: Request,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    await this.auth.resetMfa(user, input, this.metadata(request));
+    this.clearRefreshCookie(response);
   }
 
   @Get('sessions')

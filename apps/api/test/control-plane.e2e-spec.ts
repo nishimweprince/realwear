@@ -2819,6 +2819,133 @@ describe('Consultation platform vertical slice (e2e)', () => {
     );
   });
 
+  it('lets a platform administrator change password and replace MFA', async () => {
+    const security = await platformAuthenticated(platformOwner)
+      .get('/api/v1/platform/auth/security')
+      .expect(200);
+    expect(security.body).toEqual({
+      mfa: {
+        required: true,
+        enrolledAt: expect.any(String),
+        recoveryCodesRemaining: 9,
+      },
+    });
+
+    await platformAuthenticated(platformOwner)
+      .post('/api/v1/platform/auth/password/change')
+      .send({
+        currentPassword: 'IncorrectPlatformPassword123!',
+        newPassword: 'ChangedPlatformPassword123!',
+        passwordConfirmation: 'ChangedPlatformPassword123!',
+      })
+      .expect(401);
+
+    await platformAuthenticated(platformOwner)
+      .post('/api/v1/platform/auth/password/change')
+      .send({
+        currentPassword: process.env.PLATFORM_OWNER_PASSWORD,
+        newPassword: 'ChangedPlatformPassword123!',
+        passwordConfirmation: 'ChangedPlatformPassword123!',
+      })
+      .expect(204);
+    await platformAuthenticated(platformOwner)
+      .get('/api/v1/platform/auth/security')
+      .expect(401);
+    await request(app.getHttpServer())
+      .post('/api/v1/platform/auth/refresh')
+      .set('Cookie', platformOwner.refreshCookie)
+      .expect(401);
+
+    const login = await request(app.getHttpServer())
+      .post('/api/v1/platform/auth/login')
+      .send({
+        email: process.env.PLATFORM_OWNER_EMAIL,
+        password: 'ChangedPlatformPassword123!',
+      })
+      .expect(200);
+    expect(login.body.next).toBe('mfa');
+    const verified = await request(app.getHttpServer())
+      .post('/api/v1/platform/auth/mfa/verify')
+      .send({
+        challengeToken: login.body.challengeToken,
+        recoveryCode: platformRecoveryCodes[1],
+      })
+      .expect(200);
+    const replacementSession: Session = {
+      id: verified.body.user.id as string,
+      accessToken: verified.body.accessToken as string,
+      refreshCookie: (
+        verified.headers['set-cookie'] as unknown as string[]
+      )[0].split(';')[0],
+    };
+
+    await platformAuthenticated(replacementSession)
+      .post('/api/v1/platform/auth/mfa/reset')
+      .send({
+        currentPassword: 'ChangedPlatformPassword123!',
+        recoveryCode: platformRecoveryCodes[2],
+      })
+      .expect(204);
+    await platformAuthenticated(replacementSession)
+      .get('/api/v1/platform/auth/security')
+      .expect(401);
+    const enrollmentLogin = await request(app.getHttpServer())
+      .post('/api/v1/platform/auth/login')
+      .send({
+        email: process.env.PLATFORM_OWNER_EMAIL,
+        password: 'ChangedPlatformPassword123!',
+      })
+      .expect(200);
+    expect(enrollmentLogin.body.next).toBe('enroll');
+    const enrollment = await request(app.getHttpServer())
+      .post('/api/v1/platform/auth/mfa/enrollment')
+      .send({ challengeToken: enrollmentLogin.body.challengeToken })
+      .expect(200);
+    const replacementTotp = new OTPAuth.TOTP({
+      issuer: 'FIELDLINE Platform',
+      label: process.env.PLATFORM_OWNER_EMAIL!,
+      algorithm: 'SHA1',
+      digits: 6,
+      period: 30,
+      secret: OTPAuth.Secret.fromBase32(enrollment.body.setupKey),
+    });
+    const enrolled = await request(app.getHttpServer())
+      .post('/api/v1/platform/auth/mfa/verify')
+      .send({
+        challengeToken: enrollmentLogin.body.challengeToken,
+        mfaCode: replacementTotp.generate(),
+      })
+      .expect(200);
+    const restoredSession: Session = {
+      id: enrolled.body.user.id as string,
+      accessToken: enrolled.body.accessToken as string,
+      refreshCookie: (
+        enrolled.headers['set-cookie'] as unknown as string[]
+      )[0].split(';')[0],
+    };
+    await platformAuthenticated(restoredSession)
+      .post('/api/v1/platform/auth/password/change')
+      .send({
+        currentPassword: 'ChangedPlatformPassword123!',
+        newPassword: process.env.PLATFORM_OWNER_PASSWORD,
+        passwordConfirmation: process.env.PLATFORM_OWNER_PASSWORD,
+      })
+      .expect(204);
+
+    const audits = await app
+      .get(DataSource)
+      .getRepository(PlatformAuditLog)
+      .find({
+        where: { platformUserId: platformOwner.id },
+      });
+    expect(audits.map((audit) => audit.action)).toEqual(
+      expect.arrayContaining([
+        'platform.auth.password_changed',
+        'platform.auth.mfa_reset',
+      ]),
+    );
+  });
+
   it('rate limits repeated platform password attempts', async () => {
     let limited = false;
     for (let attempt = 0; attempt < 13; attempt += 1) {

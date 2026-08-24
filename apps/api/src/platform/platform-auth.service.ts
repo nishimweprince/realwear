@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   ConflictException,
   Injectable,
   UnauthorizedException,
@@ -23,8 +24,10 @@ import {
 } from '../database/entities';
 import type {
   AcceptPlatformInvitationDto,
+  PlatformChangePasswordDto,
   PlatformLoginDto,
   PlatformMfaVerifyDto,
+  PlatformResetMfaDto,
 } from './dto/platform-auth.dto';
 import { PlatformAuditService } from './platform-audit.service';
 import type {
@@ -373,6 +376,160 @@ export class PlatformAuthService {
     } catch {
       return;
     }
+  }
+
+  async getSecurityOverview(actor: AuthenticatedPlatformUser) {
+    const user = await this.users.findOneBy({
+      id: actor.id,
+      status: PlatformUserStatus.Active,
+    });
+    if (!user) {
+      throw new UnauthorizedException('Platform account is no longer active');
+    }
+    return {
+      mfa: {
+        required: true,
+        enrolledAt: user.mfaEnrolledAt,
+        recoveryCodesRemaining: await this.recoveryCodes.countBy({
+          userId: actor.id,
+          usedAt: IsNull(),
+        }),
+      },
+    };
+  }
+
+  async changePassword(
+    actor: AuthenticatedPlatformUser,
+    input: PlatformChangePasswordDto,
+    metadata: RequestMetadata,
+  ) {
+    if (input.newPassword !== input.passwordConfirmation) {
+      throw new ConflictException('Passwords do not match');
+    }
+    assertPasswordPolicy(input.newPassword);
+    await this.dataSource.transaction(async (manager) => {
+      const user = await manager
+        .getRepository(PlatformUser)
+        .createQueryBuilder('user')
+        .setLock('pessimistic_write')
+        .addSelect('user.passwordHash')
+        .where('user.id = :id', { id: actor.id })
+        .andWhere('user.status = :status', {
+          status: PlatformUserStatus.Active,
+        })
+        .andWhere('user.deletedAt IS NULL')
+        .getOne();
+      if (
+        !user ||
+        !(await argon2.verify(user.passwordHash, input.currentPassword))
+      ) {
+        throw new UnauthorizedException('Current password is incorrect');
+      }
+      if (await argon2.verify(user.passwordHash, input.newPassword)) {
+        throw new BadRequestException(
+          'New password must be different from the current password',
+        );
+      }
+      user.passwordHash = await argon2.hash(input.newPassword);
+      user.credentialVersion += 1;
+      await manager.getRepository(PlatformUser).save(user);
+      await manager
+        .getRepository(PlatformRefreshSession)
+        .update(
+          { userId: user.id, revokedAt: IsNull() },
+          { revokedAt: new Date() },
+        );
+    });
+    await this.audit.record({
+      platformUserId: actor.id,
+      action: 'platform.auth.password_changed',
+      targetType: 'platformUser',
+      targetId: actor.id,
+      ip: metadata.ip,
+      userAgent: metadata.userAgent,
+    });
+  }
+
+  async resetMfa(
+    actor: AuthenticatedPlatformUser,
+    input: PlatformResetMfaDto,
+    metadata: RequestMetadata,
+  ) {
+    if (Boolean(input.mfaCode) === Boolean(input.recoveryCode)) {
+      throw new BadRequestException(
+        'Enter one authenticator code or recovery code',
+      );
+    }
+    const method = input.recoveryCode ? 'recovery' : 'totp';
+    await this.dataSource.transaction(async (manager) => {
+      const user = await manager
+        .getRepository(PlatformUser)
+        .createQueryBuilder('user')
+        .setLock('pessimistic_write')
+        .addSelect('user.passwordHash')
+        .addSelect('user.mfaSecretEncrypted')
+        .where('user.id = :id', { id: actor.id })
+        .andWhere('user.status = :status', {
+          status: PlatformUserStatus.Active,
+        })
+        .andWhere('user.deletedAt IS NULL')
+        .getOne();
+      if (
+        !user ||
+        !(await argon2.verify(user.passwordHash, input.currentPassword))
+      ) {
+        throw new UnauthorizedException('Current password is incorrect');
+      }
+      if (!user.mfaSecretEncrypted || !user.mfaEnrolledAt) {
+        throw new ConflictException('MFA is not currently enrolled');
+      }
+      if (input.mfaCode) {
+        user.lastTotpStep = this.mfa.verifyTotp(
+          user,
+          user.mfaSecretEncrypted,
+          input.mfaCode,
+        );
+      } else {
+        const candidates = await manager
+          .getRepository(PlatformMfaRecoveryCode)
+          .createQueryBuilder('code')
+          .setLock('pessimistic_write')
+          .addSelect('code.codeHash')
+          .where('code.userId = :userId', { userId: actor.id })
+          .andWhere('code.usedAt IS NULL')
+          .andWhere('code.deletedAt IS NULL')
+          .getMany();
+        if (
+          !input.recoveryCode ||
+          !(await this.matchRecoveryCode(candidates, input.recoveryCode))
+        ) {
+          throw new UnauthorizedException('Recovery code is invalid');
+        }
+      }
+      user.mfaSecretEncrypted = null;
+      user.mfaEnrolledAt = null;
+      user.lastTotpStep = null;
+      user.credentialVersion += 1;
+      await manager.getRepository(PlatformUser).save(user);
+      await manager
+        .getRepository(PlatformMfaRecoveryCode)
+        .delete({ userId: actor.id });
+      await manager
+        .getRepository(PlatformRefreshSession)
+        .update(
+          { userId: actor.id, revokedAt: IsNull() },
+          { revokedAt: new Date() },
+        );
+    });
+    await this.audit.record({
+      platformUserId: actor.id,
+      action: 'platform.auth.mfa_reset',
+      targetType: 'platformUser',
+      targetId: actor.id,
+      ip: metadata.ip,
+      userAgent: metadata.userAgent,
+      context: { verificationMethod: method },
+    });
   }
 
   async listSessions(actor: AuthenticatedPlatformUser, rawToken?: string) {

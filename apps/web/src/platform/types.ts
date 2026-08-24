@@ -10,6 +10,24 @@ export interface PlatformUserIdentity {
   principalType: "platform";
 }
 
+export interface PlatformAuthSession {
+  id: string;
+  createdAt: string;
+  expiresAt: string;
+  revokedAt: string | null;
+  current: boolean;
+  ip: string | null;
+  userAgent: string | null;
+}
+
+export interface PlatformSecurityOverview {
+  mfa: {
+    required: true;
+    enrolledAt: string;
+    recoveryCodesRemaining: number;
+  };
+}
+
 export interface PlatformRole {
   id: string;
   name: string;

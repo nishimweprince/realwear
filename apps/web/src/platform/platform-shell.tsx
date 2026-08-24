@@ -3,6 +3,7 @@ import {
   Activity,
   Building2,
   Gauge,
+  KeyRound,
   Menu,
   ScrollText,
   ShieldCheck,
@@ -15,7 +16,12 @@ import { Button } from "../components/ui/button";
 import { initials, cn } from "../lib/utils";
 import { usePlatformAuth } from "./auth/platform-auth-context";
 
-const navigation = [
+const navigation: Array<{
+  to: string;
+  label: string;
+  icon: typeof Gauge;
+  permission?: string;
+}> = [
   {
     to: "/platform",
     label: "Overview",
@@ -51,6 +57,11 @@ const navigation = [
     label: "Platform audit",
     icon: ScrollText,
     permission: "platform.audit.read",
+  },
+  {
+    to: "/platform/security",
+    label: "Security",
+    icon: KeyRound,
   },
 ];
 
@@ -98,7 +109,10 @@ function PlatformSidebar({ onNavigate }: { onNavigate?: () => void }) {
         aria-label="Platform navigation"
       >
         {navigation
-          .filter((item) => user?.permissions.includes(item.permission))
+          .filter(
+            (item) =>
+              !item.permission || user?.permissions.includes(item.permission),
+          )
           .map((item) => (
             <NavLink
               key={item.to}

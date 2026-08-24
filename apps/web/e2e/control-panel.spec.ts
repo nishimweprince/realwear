@@ -816,6 +816,20 @@ test("platform owner completes MFA and governs an organization lifecycle", async
     fullPage: true,
   });
 
+  await page.getByRole("link", { name: "Security" }).click();
+  await expect(page.getByRole("heading", { name: "Security" })).toBeVisible();
+  await expect(
+    page.getByText("Two-factor authentication", { exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Change password" }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Replace authenticator" }),
+  ).toBeVisible();
+  await expect(page.getByText("unused recovery codes")).toBeVisible();
+  await page.getByRole("link", { name: "Overview" }).click();
+
   const suffix = Date.now().toString().slice(-8);
   const organizationName = `Platform Browser ${suffix}`;
   const organizationSlug = `platform-browser-${suffix}`;

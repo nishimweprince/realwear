@@ -167,6 +167,11 @@ const PlatformAuditDetailPage = lazy(() =>
     default: module.PlatformAuditDetailPage,
   })),
 );
+const PlatformSecurityPage = lazy(() =>
+  import("../platform/pages/platform-security-page").then((module) => ({
+    default: module.PlatformSecurityPage,
+  })),
+);
 
 export const router = createBrowserRouter([
   { path: "/platform/login", element: <PlatformLoginPage /> },
@@ -258,6 +263,7 @@ export const router = createBrowserRouter([
           </PlatformPermissionRoute>
         ),
       },
+      { path: "security", element: <PlatformSecurityPage /> },
       { path: "*", element: <Navigate to="/platform" replace /> },
     ],
   },
