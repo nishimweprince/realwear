@@ -140,8 +140,7 @@ function DashboardContent({ summary }: { summary: DashboardSummary }) {
             })}
           </span>
         </div>
-        <div className="relative grid divide-y divide-[#d7e1e8] sm:grid-cols-2 sm:divide-x sm:divide-y-0 xl:grid-cols-4">
-          <span className="absolute left-0 top-0 h-0.5 w-full bg-[linear-gradient(90deg,#4f8795_0_32%,#3f7ca6_32%_68%,#a8742a_68%)]" />
+        <div className="grid divide-y divide-[#d7e1e8] sm:grid-cols-2 sm:divide-x sm:divide-y-0 xl:grid-cols-4">
           {pulse.map((item) => (
             <Link
               key={item.label}

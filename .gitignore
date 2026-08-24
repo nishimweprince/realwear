@@ -4,7 +4,9 @@ coverage/
 .vite/
 .env
 .env.local
-deploy/
+deploy/*
+!deploy/redeploy.sh
+!deploy/nginx-realwear.nishimweprince.dev.conf
 .DS_Store
 playwright-report/
 test-results/
