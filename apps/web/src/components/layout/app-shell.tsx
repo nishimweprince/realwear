@@ -5,6 +5,7 @@ import {
   Boxes,
   History,
   LayoutDashboard,
+  Mail,
   Menu,
   RadioTower,
   ScrollText,
@@ -20,6 +21,8 @@ import { useAuth } from "../../features/auth/auth-context";
 import { InvitationCenter } from "../../features/calls/invitation-center";
 import { ActiveConsultationDock } from "../../features/calls/active-consultation-dock";
 import { Button } from "../ui/button";
+import { useQuery } from "@tanstack/react-query";
+import { api } from "../../api/client";
 
 type NavLeaf = {
   to: string;
@@ -39,7 +42,13 @@ function isGroup(entry: NavEntry): entry is NavGroup {
 }
 
 const navigation: NavEntry[] = [
-  { to: "/", label: "Readiness", icon: LayoutDashboard },
+  { to: "/", label: "Overview", icon: LayoutDashboard },
+  {
+    to: "/messages",
+    label: "Messages",
+    icon: Mail,
+    permission: "message.read",
+  },
   { to: "/security", label: "Security", icon: ShieldCheck },
   { to: "/users", label: "People", icon: Users, permission: "user.read" },
   { to: "/roles", label: "Roles", icon: ShieldCheck, permission: "role.read" },
@@ -174,6 +183,12 @@ function NavGroupItem({
 
 function Navigation({ onNavigate }: { onNavigate?: () => void }) {
   const { user } = useAuth();
+  const unread = useQuery({
+    queryKey: ["messaging", "unread"],
+    enabled: Boolean(user?.permissions.includes("message.read")),
+    queryFn: async () =>
+      (await api.get<{ count: number }>("/messaging/unread-count")).data,
+  });
   const visible = (permission?: string) =>
     !permission || user?.permissions.includes(permission);
   return (
@@ -205,7 +220,12 @@ function Navigation({ onNavigate }: { onNavigate?: () => void }) {
             className={({ isActive }) => navLinkClassName(isActive)}
           >
             <entry.icon size={17} aria-hidden />
-            {entry.label}
+            <span className="flex-1">{entry.label}</span>
+            {entry.to === "/messages" && Boolean(unread.data?.count) && (
+              <span className="grid min-w-5 place-items-center rounded-full bg-white/15 px-1.5 py-0.5 text-[10px] font-medium text-white">
+                {unread.data!.count > 99 ? "99+" : unread.data!.count}
+              </span>
+            )}
           </NavLink>
         );
       })}

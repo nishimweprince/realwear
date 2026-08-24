@@ -40,6 +40,7 @@ import type {
 import { PlatformAuditService } from './platform-audit.service';
 import type { AuthenticatedPlatformUser } from './platform-auth.types';
 import { AuthTokenService } from '../auth/auth-token.service';
+import { MessagingGatewayService } from '../messaging/messaging-gateway.service';
 
 @Injectable()
 export class PlatformTenantsService {
@@ -51,6 +52,7 @@ export class PlatformTenantsService {
     private readonly email: EmailService,
     private readonly audit: PlatformAuditService,
     private readonly gateway: DeviceGatewayService,
+    private readonly messagingGateway: MessagingGatewayService,
     private readonly config: ConfigService,
   ) {}
 
@@ -298,6 +300,7 @@ export class PlatformTenantsService {
     deviceIds.forEach((deviceId) =>
       this.gateway.disconnectDevice(deviceId, 'organization_suspended'),
     );
+    this.messagingGateway.disconnectOrganization(id, 'organization_suspended');
     await this.audit.record({
       platformUserId: actor.id,
       organizationId: id,

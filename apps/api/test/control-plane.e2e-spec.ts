@@ -3,6 +3,7 @@ import { Test } from '@nestjs/testing';
 import { mkdir, stat, writeFile } from 'node:fs/promises';
 import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
+import { randomUUID } from 'node:crypto';
 import request from 'supertest';
 import { DataSource } from 'typeorm';
 import { WebSocket, type ClientOptions, type RawData } from 'ws';
@@ -39,6 +40,7 @@ import {
 import { JobsService } from '../src/jobs/jobs.service';
 import { DeviceGatewayService } from '../src/device-gateway/device-gateway.service';
 import { PlatformUsersService } from '../src/platform/platform-users.service';
+import { MessagingGatewayService } from '../src/messaging/messaging-gateway.service';
 
 interface Session {
   id: string;
@@ -86,6 +88,9 @@ describe('Consultation platform vertical slice (e2e)', () => {
     await app
       .get(DeviceGatewayService)
       .attach(app.getHttpServer() as import('node:http').Server);
+    app
+      .get(MessagingGatewayService)
+      .attach(app.getHttpServer() as import('node:http').Server);
 
     await app.get(PlatformUsersService).bootstrapOwner();
     platformOwner = await platformLoginAndEnroll();
@@ -111,11 +116,19 @@ describe('Consultation platform vertical slice (e2e)', () => {
       'Operator',
       'OperatorPassword123!',
     );
-    operator = await login(
-      'northstar-test',
-      'operator@northstar.test',
-      'OperatorPassword123!',
+    const restoredOperator = await app.get(AuthService).login(
+      {
+        organizationSlug: 'northstar-test',
+        email: 'operator@northstar.test',
+        password: 'OperatorPassword123!',
+      },
+      { ip: 'messaging-reactivation', userAgent: 'e2e' },
     );
+    operator = {
+      id: restoredOperator.user.id,
+      accessToken: restoredOperator.accessToken,
+      refreshCookie: `refresh_token=${restoredOperator.refreshToken}`,
+    };
   });
 
   afterAll(async () => {
@@ -239,6 +252,309 @@ describe('Consultation platform vertical slice (e2e)', () => {
         invitedUserIds: [northstar.id],
       })
       .expect(403);
+  });
+
+  it('persists tenant-scoped direct messaging with idempotency and cursor history', async () => {
+    const [created, raced] = await Promise.all([
+      authenticated(northstar)
+        .post('/api/v1/messaging/conversations')
+        .send({ type: 'direct', participantUserIds: [operator.id] })
+        .expect(201),
+      authenticated(northstar)
+        .post('/api/v1/messaging/conversations')
+        .send({ type: 'direct', participantUserIds: [operator.id] })
+        .expect(201),
+    ]);
+    expect(raced.body.id).toBe(created.body.id);
+    expect(created.body).toEqual(
+      expect.objectContaining({
+        type: 'direct',
+        participants: expect.arrayContaining([
+          expect.objectContaining({ id: northstar.id }),
+          expect.objectContaining({ id: operator.id }),
+        ]),
+      }),
+    );
+    const duplicate = await authenticated(northstar)
+      .post('/api/v1/messaging/conversations')
+      .send({ type: 'direct', participantUserIds: [operator.id] })
+      .expect(201);
+    expect(duplicate.body.id).toBe(created.body.id);
+
+    const conversationList = await authenticated(northstar)
+      .get('/api/v1/messaging/conversations?limit=10')
+      .expect(200);
+    expect(conversationList.body.data).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: created.body.id, unreadCount: 0 }),
+      ]),
+    );
+
+    await authenticated(summit)
+      .get(`/api/v1/messaging/conversations/${created.body.id}`)
+      .expect(404);
+
+    const clientMessageId = randomUUID();
+    const first = await authenticated(northstar)
+      .post(`/api/v1/messaging/conversations/${created.body.id}/messages`)
+      .send({ clientMessageId, body: 'Signal received at the staging bay.' })
+      .expect(201);
+    const replay = await authenticated(northstar)
+      .post(`/api/v1/messaging/conversations/${created.body.id}/messages`)
+      .send({ clientMessageId, body: 'Signal received at the staging bay.' })
+      .expect(201);
+    expect(replay.body.id).toBe(first.body.id);
+
+    await authenticated(operator)
+      .post(`/api/v1/messaging/conversations/${created.body.id}/messages`)
+      .send({ clientMessageId: randomUUID(), body: 'Acknowledged.' })
+      .expect(201);
+    const newest = await authenticated(northstar)
+      .post(`/api/v1/messaging/conversations/${created.body.id}/messages`)
+      .send({ clientMessageId: randomUUID(), body: 'Proceed when ready.' })
+      .expect(201);
+
+    const pageOne = await authenticated(northstar)
+      .get(
+        `/api/v1/messaging/conversations/${created.body.id}/messages?limit=1`,
+      )
+      .expect(200);
+    expect(pageOne.body.data).toHaveLength(1);
+    expect(pageOne.body.data[0].id).toBe(newest.body.id);
+    expect(pageOne.body.nextCursor).toEqual(expect.any(String));
+    const pageTwo = await authenticated(northstar)
+      .get(
+        `/api/v1/messaging/conversations/${created.body.id}/messages?limit=1&cursor=${encodeURIComponent(pageOne.body.nextCursor)}`,
+      )
+      .expect(200);
+    expect(pageTwo.body.data).toHaveLength(1);
+    expect(pageTwo.body.data[0].id).not.toBe(pageOne.body.data[0].id);
+
+    await authenticated(viewer)
+      .post(`/api/v1/messaging/conversations/${created.body.id}/messages`)
+      .send({ clientMessageId: randomUUID(), body: 'Read-only attempt' })
+      .expect(403);
+  });
+
+  it('delivers messaging presence, typing, messages, and receipts over one-use WebSocket tickets', async () => {
+    const direct = await authenticated(northstar)
+      .post('/api/v1/messaging/conversations')
+      .send({ type: 'direct', participantUserIds: [operator.id] })
+      .expect(201);
+    const northTicket = await authenticated(northstar)
+      .post('/api/v1/messaging/gateway-ticket')
+      .expect(201);
+    const northSocket = await openMessagingGateway(northTicket.body.ticket);
+    expect(northSocket.ready.type).toBe('connection.ready');
+    await expectMessagingGatewayRejected(northTicket.body.ticket);
+
+    const presence = nextMessagingMessage(northSocket.socket);
+    const operatorTicket = await authenticated(operator)
+      .post('/api/v1/messaging/gateway-ticket')
+      .expect(201);
+    const operatorSocket = await openMessagingGateway(
+      operatorTicket.body.ticket,
+    );
+    expect(await presence).toEqual(
+      expect.objectContaining({
+        type: 'presence.changed',
+        userId: operator.id,
+        online: true,
+      }),
+    );
+
+    const typing = nextMessagingMessage(northSocket.socket);
+    operatorSocket.socket.send(
+      JSON.stringify({
+        type: 'typing.started',
+        conversationId: direct.body.id,
+      }),
+    );
+    expect(await typing).toEqual(
+      expect.objectContaining({
+        type: 'typing.started',
+        conversationId: direct.body.id,
+        userId: operator.id,
+      }),
+    );
+
+    const delivered = nextMessagingMessage(operatorSocket.socket);
+    const sent = await authenticated(northstar)
+      .post(`/api/v1/messaging/conversations/${direct.body.id}/messages`)
+      .send({ clientMessageId: randomUUID(), body: 'WebSocket delivery check' })
+      .expect(201);
+    expect(await delivered).toEqual(
+      expect.objectContaining({
+        type: 'message.created',
+        conversationId: direct.body.id,
+        message: expect.objectContaining({ id: sent.body.id }),
+      }),
+    );
+
+    const receipt = nextMessagingMessage(northSocket.socket);
+    await authenticated(operator)
+      .patch(`/api/v1/messaging/conversations/${direct.body.id}/read`)
+      .send({ messageId: sent.body.id })
+      .expect(200);
+    expect(await receipt).toEqual(
+      expect.objectContaining({
+        type: 'message.receipt.updated',
+        conversationId: direct.body.id,
+        userId: operator.id,
+      }),
+    );
+
+    const summitTicket = await authenticated(summit)
+      .post('/api/v1/messaging/gateway-ticket')
+      .expect(201);
+    const summitSocket = await openMessagingGateway(summitTicket.body.ticket);
+    const forbidden = nextMessagingMessage(summitSocket.socket);
+    summitSocket.socket.send(
+      JSON.stringify({
+        type: 'typing.started',
+        conversationId: direct.body.id,
+      }),
+    );
+    expect(await forbidden).toEqual(
+      expect.objectContaining({
+        type: 'gateway.error',
+        code: 'conversation_forbidden',
+      }),
+    );
+
+    await closeGateway(operatorSocket.socket);
+    const missed = await authenticated(northstar)
+      .post(`/api/v1/messaging/conversations/${direct.body.id}/messages`)
+      .send({ clientMessageId: randomUUID(), body: 'Recover after reconnect' })
+      .expect(201);
+    const reconnectTicket = await authenticated(operator)
+      .post('/api/v1/messaging/gateway-ticket')
+      .expect(201);
+    const reconnected = await openMessagingGateway(reconnectTicket.body.ticket);
+    const recovered = await authenticated(operator)
+      .get(
+        `/api/v1/messaging/conversations/${direct.body.id}/messages?limit=10`,
+      )
+      .expect(200);
+    expect(recovered.body.data).toEqual(
+      expect.arrayContaining([expect.objectContaining({ id: missed.body.id })]),
+    );
+
+    await Promise.all([
+      closeGateway(northSocket.socket),
+      closeGateway(reconnected.socket),
+      closeGateway(summitSocket.socket),
+    ]);
+  });
+
+  it('disconnects messaging sessions when a user is disabled or an organization is suspended', async () => {
+    const operatorTicket = await authenticated(operator)
+      .post('/api/v1/messaging/gateway-ticket')
+      .expect(201);
+    const unusedOperatorTicket = await authenticated(operator)
+      .post('/api/v1/messaging/gateway-ticket')
+      .expect(201);
+    const operatorSocket = await openMessagingGateway(
+      operatorTicket.body.ticket,
+    );
+    const operatorClosed = new Promise<number>((resolve) => {
+      operatorSocket.socket.once('close', (code) => resolve(code));
+    });
+    await authenticated(northstar)
+      .patch(`/api/v1/users/${operator.id}`)
+      .send({ status: 'disabled' })
+      .expect(200);
+    expect(await operatorClosed).toBe(4001);
+    await expectMessagingGatewayRejected(unusedOperatorTicket.body.ticket);
+    await authenticated(northstar)
+      .patch(`/api/v1/users/${operator.id}`)
+      .send({ status: 'active' })
+      .expect(200);
+    operator = await login(
+      'northstar-test',
+      'operator@northstar.test',
+      'OperatorPassword123!',
+    );
+
+    const summitTicket = await authenticated(summit)
+      .post('/api/v1/messaging/gateway-ticket')
+      .expect(201);
+    const summitSocket = await openMessagingGateway(summitTicket.body.ticket);
+    const summitClosed = new Promise<number>((resolve) => {
+      summitSocket.socket.once('close', (code) => resolve(code));
+    });
+    const tenants = await platformAuthenticated(platformOwner)
+      .get('/api/v1/platform/tenants?page=1&pageSize=20&search=summit-test')
+      .expect(200);
+    const summitTenant = tenants.body.data.find(
+      (tenant: { slug: string }) => tenant.slug === 'summit-test',
+    );
+    await platformAuthenticated(platformOwner)
+      .post(`/api/v1/platform/tenants/${summitTenant.id}/suspend`)
+      .expect(201);
+    expect(await summitClosed).toBe(4001);
+    await platformAuthenticated(platformOwner)
+      .post(`/api/v1/platform/tenants/${summitTenant.id}/reactivate`)
+      .expect(201);
+    const restoredSummit = await app.get(AuthService).login(
+      {
+        organizationSlug: 'summit-test',
+        email: 'admin@summit.test',
+        password: admin.adminPassword,
+      },
+      { ip: 'messaging-tenant-reactivation', userAgent: 'e2e' },
+    );
+    summit = {
+      id: restoredSummit.user.id,
+      accessToken: restoredSummit.accessToken,
+      refreshCookie: `refresh_token=${restoredSummit.refreshToken}`,
+    };
+  });
+
+  it('returns permission-filtered tenant insights and content-free platform aggregates', async () => {
+    const adminDashboard = await authenticated(northstar)
+      .get('/api/v1/dashboard/summary?range=7d&timezone=America%2FChicago')
+      .expect(200);
+    expect(adminDashboard.body).toEqual(
+      expect.objectContaining({
+        range: expect.objectContaining({
+          key: '7d',
+          timezone: 'America/Chicago',
+        }),
+        sections: expect.objectContaining({
+          consultations: expect.any(Object),
+          devices: expect.any(Object),
+          messaging: expect.any(Object),
+          readiness: expect.any(Object),
+          audit: expect.any(Array),
+        }),
+        definitions: expect.any(Array),
+      }),
+    );
+    const viewerDashboard = await authenticated(viewer)
+      .get('/api/v1/dashboard/summary?range=30d&timezone=UTC')
+      .expect(200);
+    expect(viewerDashboard.body.sections.audit).toBeUndefined();
+    expect(viewerDashboard.body.sections.messaging).toEqual(expect.any(Object));
+
+    const platformMetrics = await platformAuthenticated(platformOwner)
+      .get('/api/v1/platform/metrics')
+      .expect(200);
+    expect(platformMetrics.body).toEqual(
+      expect.objectContaining({
+        adoption: expect.objectContaining({
+          tenantUsers: expect.any(Number),
+          devices: expect.any(Number),
+          conversations: expect.any(Number),
+          messages: expect.any(Number),
+        }),
+        trends: expect.objectContaining({ consultations: expect.any(Array) }),
+      }),
+    );
+    expect(JSON.stringify(platformMetrics.body)).not.toContain(
+      'WebSocket delivery check',
+    );
+    expect(platformMetrics.body).not.toHaveProperty('participants');
   });
 
   it('keeps the role registry compact and loads one permission ledger on demand', async () => {
@@ -3139,6 +3455,63 @@ describe('Consultation platform vertical slice (e2e)', () => {
   function gatewayUrl(suffix = '') {
     const address = app.getHttpServer().address() as AddressInfo;
     return `ws://127.0.0.1:${address.port}/device-gateway${suffix}`;
+  }
+
+  function messagingGatewayUrl(ticket: string) {
+    const address = app.getHttpServer().address() as AddressInfo;
+    return `ws://127.0.0.1:${address.port}/messaging-gateway?ticket=${encodeURIComponent(ticket)}`;
+  }
+
+  function openMessagingGateway(ticket: string) {
+    return new Promise<{
+      socket: WebSocket;
+      ready: Record<string, unknown>;
+    }>((resolve, reject) => {
+      const socket = new WebSocket(messagingGatewayUrl(ticket));
+      socket.once('error', reject);
+      socket.once('message', (raw) => {
+        resolve({
+          socket,
+          ready: JSON.parse(gatewayMessageText(raw)) as Record<string, unknown>,
+        });
+      });
+    });
+  }
+
+  function nextMessagingMessage(socket: WebSocket) {
+    return new Promise<Record<string, unknown>>((resolve, reject) => {
+      const timer = setTimeout(
+        () => reject(new Error('Timed out waiting for messaging event')),
+        5000,
+      );
+      socket.once('error', (error) => {
+        clearTimeout(timer);
+        reject(error);
+      });
+      socket.once('message', (raw) => {
+        clearTimeout(timer);
+        resolve(JSON.parse(gatewayMessageText(raw)) as Record<string, unknown>);
+      });
+    });
+  }
+
+  function expectMessagingGatewayRejected(ticket: string) {
+    return new Promise<void>((resolve, reject) => {
+      const socket = new WebSocket(messagingGatewayUrl(ticket));
+      socket.once('unexpected-response', (_request, response) => {
+        try {
+          expect(response.statusCode).toBe(401);
+          response.once('end', resolve);
+          response.resume();
+        } catch (error) {
+          reject(error instanceof Error ? error : new Error(String(error)));
+        }
+      });
+      socket.once('open', () =>
+        reject(new Error('Messaging gateway unexpectedly opened')),
+      );
+      socket.once('error', () => undefined);
+    });
   }
 
   function openGateway(suffix = '', options?: ClientOptions) {

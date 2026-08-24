@@ -117,6 +117,21 @@ export interface PlatformMetrics {
   };
   platformUsers: { active: number };
   consultations: { total: number };
+  adoption: {
+    tenantUsers: number;
+    devices: number;
+    conversations: number;
+    messages: number;
+  };
+  trends: {
+    organizations: Array<{ date: string; created: number }>;
+    consultations: Array<{
+      date: string;
+      started: number;
+      completed: number;
+      failed: number;
+    }>;
+  };
   assets: { readyBytes: string };
   generatedAt: string;
 }

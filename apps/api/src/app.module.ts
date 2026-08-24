@@ -29,6 +29,8 @@ import { UsersModule } from './users/users.module';
 import { PlatformModule } from './platform/platform.module';
 import { PlatformAuthGuard } from './platform/platform-auth.guard';
 import { PlatformPermissionsGuard } from './platform/platform-permissions.guard';
+import { MessagingModule } from './messaging/messaging.module';
+import { DashboardModule } from './dashboard/dashboard.module';
 
 @Module({
   imports: [
@@ -72,6 +74,8 @@ import { PlatformPermissionsGuard } from './platform/platform-permissions.guard'
     DevicesModule,
     DeviceGatewayModule,
     CallsModule,
+    MessagingModule,
+    DashboardModule,
     AssetsModule,
     JobsModule,
     HealthModule,

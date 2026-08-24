@@ -91,7 +91,9 @@ export class DeviceGatewayService implements OnModuleDestroy {
           socket.destroy();
         });
     });
-    await this.connectRedis();
+    // WebSocket upgrades must not wait behind Redis' reconnect loop. Until the
+    // shared fanout is ready, a single process continues with local dispatch.
+    void this.connectRedis();
     this.sweepTimer = setInterval(
       () => this.closeStaleLiveSessions(),
       this.config.get<number>('DEVICE_HEARTBEAT_INTERVAL_SECONDS', 30) * 1000,

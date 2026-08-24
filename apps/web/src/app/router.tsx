@@ -42,6 +42,11 @@ const DashboardPage = lazy(() =>
     default: module.DashboardPage,
   })),
 );
+const MessagesPage = lazy(() =>
+  import("../features/messaging/messages-page").then((module) => ({
+    default: module.MessagesPage,
+  })),
+);
 const UsersPage = lazy(() =>
   import("../features/users/users-page").then((module) => ({
     default: module.UsersPage,
@@ -279,6 +284,14 @@ export const router = createBrowserRouter([
     element: <ProtectedLayout />,
     children: [
       { index: true, element: <DashboardPage /> },
+      {
+        path: "messages",
+        element: (
+          <PermissionRoute permission="message.read">
+            <MessagesPage />
+          </PermissionRoute>
+        ),
+      },
       { path: "security", element: <AccountSecurityPage /> },
       {
         path: "users",

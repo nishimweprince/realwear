@@ -14,6 +14,14 @@ if (!HTMLElement.prototype.releasePointerCapture) {
 if (!HTMLElement.prototype.scrollIntoView) {
   HTMLElement.prototype.scrollIntoView = () => {};
 }
+if (!window.ResizeObserver) {
+  class TestResizeObserver implements ResizeObserver {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  }
+  window.ResizeObserver = TestResizeObserver;
+}
 // jsdom runs on an opaque origin here, so window.localStorage is absent.
 if (!window.localStorage) {
   const store = new Map<string, string>();

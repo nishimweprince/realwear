@@ -20,6 +20,8 @@ import {
   Device,
   DeviceCredential,
   DeviceSession,
+  Conversation,
+  Message,
 } from '../database/entities';
 import { DeviceGatewayModule } from '../device-gateway/device-gateway.module';
 import { EmailModule } from '../email/email.module';
@@ -42,6 +44,7 @@ import { Call, CallAsset, RecordingJob } from '../database/entities';
 import { PlatformOperationsController } from './platform-operations.controller';
 import { PlatformOperationsService } from './platform-operations.service';
 import { AuthModule } from '../auth/auth.module';
+import { MessagingModule } from '../messaging/messaging.module';
 
 @Module({
   imports: [
@@ -66,6 +69,8 @@ import { AuthModule } from '../auth/auth.module';
       Call,
       CallAsset,
       RecordingJob,
+      Conversation,
+      Message,
     ]),
     PassportModule,
     JwtModule.register({}),
@@ -74,6 +79,7 @@ import { AuthModule } from '../auth/auth.module';
     DeviceGatewayModule,
     AssetsModule,
     MediaModule,
+    MessagingModule,
   ],
   controllers: [
     PlatformAuthController,

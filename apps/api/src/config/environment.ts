@@ -192,6 +192,21 @@ export class EnvironmentVariables {
   DEVICE_OFFLINE_AFTER_SECONDS = 90;
 
   @IsInt()
+  @Min(5)
+  @Type(() => Number)
+  MESSAGING_HEARTBEAT_INTERVAL_SECONDS = 25;
+
+  @IsInt()
+  @Min(15)
+  @Type(() => Number)
+  MESSAGING_PRESENCE_TTL_SECONDS = 75;
+
+  @IsInt()
+  @Min(15)
+  @Type(() => Number)
+  MESSAGING_SOCKET_TICKET_TTL_SECONDS = 60;
+
+  @IsInt()
   @Min(60)
   @Type(() => Number)
   CONTROL_GRANT_TTL_SECONDS = 600;
@@ -306,6 +321,14 @@ export function validateEnvironment(config: Record<string, unknown>) {
   ) {
     throw new Error(
       'DEVICE_OFFLINE_AFTER_SECONDS must exceed the heartbeat interval',
+    );
+  }
+  if (
+    validated.MESSAGING_PRESENCE_TTL_SECONDS <=
+    validated.MESSAGING_HEARTBEAT_INTERVAL_SECONDS
+  ) {
+    throw new Error(
+      'MESSAGING_PRESENCE_TTL_SECONDS must exceed the heartbeat interval',
     );
   }
 

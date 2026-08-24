@@ -16,6 +16,11 @@ export enum UserStatus {
   Disabled = 'disabled',
 }
 
+export enum ConversationType {
+  Direct = 'direct',
+  Group = 'group',
+}
+
 export enum PlatformUserStatus {
   Invited = 'invited',
   Active = 'active',

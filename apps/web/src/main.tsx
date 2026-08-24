@@ -8,6 +8,7 @@ import { RouterProvider } from "react-router-dom";
 import { router } from "./app/router";
 import { AuthProvider } from "./features/auth/auth-provider";
 import { DeviceGatewayProvider } from "./features/device-gateway/device-gateway-provider";
+import { MessagingProvider } from "./features/messaging/messaging-provider";
 import { PlatformAuthProvider } from "./platform/auth/platform-auth-provider";
 import "./index.css";
 
@@ -27,17 +28,19 @@ createRoot(document.getElementById("root")!).render(
       <AuthProvider>
         <PlatformAuthProvider>
           <DeviceGatewayProvider>
-            <Suspense
-              fallback={
-                <div className="grid min-h-screen place-items-center bg-[#f6f9fb]">
-                  <p className="equipment-label text-[#667987]">
-                    Loading control plane
-                  </p>
-                </div>
-              }
-            >
-              <RouterProvider router={router} />
-            </Suspense>
+            <MessagingProvider>
+              <Suspense
+                fallback={
+                  <div className="grid min-h-screen place-items-center bg-[#f6f9fb]">
+                    <p className="equipment-label text-[#667987]">
+                      Loading control plane
+                    </p>
+                  </div>
+                }
+              >
+                <RouterProvider router={router} />
+              </Suspense>
+            </MessagingProvider>
           </DeviceGatewayProvider>
         </PlatformAuthProvider>
       </AuthProvider>

@@ -6,6 +6,8 @@ export * from './call-participant.entity';
 export * from './call.entity';
 export * from './contact-group.entity';
 export * from './contact.entity';
+export * from './conversation.entity';
+export * from './conversation-participant.entity';
 export * from './device.entity';
 export * from './device-credential.entity';
 export * from './device-provisioning-code.entity';
@@ -25,6 +27,8 @@ export * from './platform-role.entity';
 export * from './platform-user.entity';
 export * from './permission.entity';
 export * from './media-webhook-event.entity';
+export * from './message.entity';
+export * from './messaging-socket-ticket.entity';
 export * from './recording-job.entity';
 export * from './refresh-session.entity';
 export * from './role.entity';
@@ -39,6 +43,8 @@ import { CallParticipant } from './call-participant.entity';
 import { Call } from './call.entity';
 import { ContactGroup } from './contact-group.entity';
 import { Contact } from './contact.entity';
+import { Conversation } from './conversation.entity';
+import { ConversationParticipant } from './conversation-participant.entity';
 import { Device } from './device.entity';
 import { DeviceCredential } from './device-credential.entity';
 import { DeviceProvisioningCode } from './device-provisioning-code.entity';
@@ -47,6 +53,8 @@ import { ControlGrant } from './control-grant.entity';
 import { EmailDelivery } from './email-delivery.entity';
 import { Organization } from './organization.entity';
 import { MediaWebhookEvent } from './media-webhook-event.entity';
+import { Message } from './message.entity';
+import { MessagingSocketTicket } from './messaging-socket-ticket.entity';
 import { Permission } from './permission.entity';
 import { PasswordResetToken } from './password-reset-token.entity';
 import { PlatformAuditLog } from './platform-audit-log.entity';
@@ -82,6 +90,10 @@ export const ENTITIES = [
   Role,
   Contact,
   ContactGroup,
+  Conversation,
+  ConversationParticipant,
+  Message,
+  MessagingSocketTicket,
   Device,
   DeviceProvisioningCode,
   DeviceCredential,

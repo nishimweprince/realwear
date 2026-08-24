@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
-import { In, IsNull, Repository } from 'typeorm';
+import { DataSource, In, IsNull, Repository } from 'typeorm';
 import {
   AssetStatus,
   Call,
@@ -13,6 +13,10 @@ import {
   PlatformUserStatus,
   RecordingJob,
   RecordingJobStatus,
+  User,
+  Device,
+  Conversation,
+  Message,
 } from '../database/entities';
 
 @Injectable()
@@ -26,7 +30,13 @@ export class PlatformOperationsService {
     private readonly recordingJobs: Repository<RecordingJob>,
     @InjectRepository(Call) private readonly calls: Repository<Call>,
     @InjectRepository(CallAsset) private readonly assets: Repository<CallAsset>,
+    @InjectRepository(User) private readonly tenantUsers: Repository<User>,
+    @InjectRepository(Device) private readonly devices: Repository<Device>,
+    @InjectRepository(Conversation)
+    private readonly conversations: Repository<Conversation>,
+    @InjectRepository(Message) private readonly messages: Repository<Message>,
     private readonly config: ConfigService,
+    private readonly dataSource: DataSource,
   ) {}
 
   async metrics() {
@@ -54,11 +64,48 @@ export class PlatformOperationsService {
         }),
         this.calls.count({ withDeleted: true }),
       ]);
-    const storage = await this.assets
-      .createQueryBuilder('asset')
-      .select('COALESCE(SUM(asset."sizeBytes"), 0)', 'bytes')
-      .where('asset.status = :status', { status: AssetStatus.Ready })
-      .getRawOne<{ bytes: string }>();
+    const [
+      storage,
+      tenantUsers,
+      devices,
+      conversations,
+      messages,
+      organizationTrend,
+      consultationTrend,
+    ] = await Promise.all([
+      this.assets
+        .createQueryBuilder('asset')
+        .select('COALESCE(SUM(asset."sizeBytes"), 0)', 'bytes')
+        .where('asset.status = :status', { status: AssetStatus.Ready })
+        .getRawOne<{ bytes: string }>(),
+      this.tenantUsers.count(),
+      this.devices.count(),
+      this.conversations.count(),
+      this.messages.count(),
+      this.dataSource.query<{ date: string; created: number }[]>(
+        `SELECT to_char("createdAt" AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS date,
+             COUNT(*)::int AS created
+           FROM organizations
+           WHERE "createdAt" >= NOW() - INTERVAL '90 days'
+           GROUP BY 1 ORDER BY 1`,
+      ),
+      this.dataSource.query<
+        {
+          date: string;
+          started: number;
+          completed: number;
+          failed: number;
+        }[]
+      >(
+        `SELECT to_char("createdAt" AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS date,
+             COUNT(*)::int AS started,
+             COUNT(*) FILTER (WHERE status = 'ended')::int AS completed,
+             COUNT(*) FILTER (WHERE status = 'failed')::int AS failed
+           FROM calls
+           WHERE "createdAt" >= NOW() - INTERVAL '30 days'
+           GROUP BY 1 ORDER BY 1`,
+      ),
+    ]);
     return {
       organizations: {
         active,
@@ -68,6 +115,16 @@ export class PlatformOperationsService {
       },
       platformUsers: { active: platformUsers },
       consultations: { total: calls },
+      adoption: {
+        tenantUsers,
+        devices,
+        conversations,
+        messages,
+      },
+      trends: {
+        organizations: organizationTrend,
+        consultations: consultationTrend,
+      },
       assets: { readyBytes: storage?.bytes ?? '0' },
       generatedAt: new Date(),
     };

@@ -1,4 +1,5 @@
 import * as argon2 from 'argon2';
+import { EntityManager } from 'typeorm';
 import dataSource from './data-source';
 import {
   AuditLog,
@@ -8,6 +9,9 @@ import {
   CallStatus,
   Contact,
   ContactGroup,
+  Conversation,
+  ConversationParticipant,
+  ConversationType,
   Device,
   DeviceCredential,
   DeviceStatus,
@@ -21,6 +25,7 @@ import {
   PlatformRole,
   RecordingMode,
   Role,
+  Message,
   User,
   UserStatus,
 } from './entities';
@@ -34,6 +39,106 @@ import {
   PLATFORM_PERMISSION_CATALOG,
   PLATFORM_STARTER_ROLE_PERMISSIONS,
 } from '../platform/platform-permission-catalog';
+
+async function ensureDemoMessaging(
+  manager: EntityManager,
+  organizationId: string,
+  admin: User,
+  operator: User,
+  viewer: User,
+) {
+  const conversations = manager.getRepository(Conversation);
+  const participants = manager.getRepository(ConversationParticipant);
+  const messages = manager.getRepository(Message);
+  const directKey = [admin.id, operator.id].sort().join(':');
+
+  let direct = await conversations.findOne({
+    where: { organizationId, directKey },
+  });
+  direct ??= await conversations.save({
+    organizationId,
+    type: ConversationType.Direct,
+    title: null,
+    directKey,
+    createdByUserId: admin.id,
+    lastMessageAt: null,
+  });
+
+  let responseTeam = await conversations.findOne({
+    where: {
+      organizationId,
+      type: ConversationType.Group,
+      title: 'Central response channel',
+    },
+  });
+  responseTeam ??= await conversations.save({
+    organizationId,
+    type: ConversationType.Group,
+    title: 'Central response channel',
+    directKey: null,
+    createdByUserId: admin.id,
+    lastMessageAt: null,
+  });
+
+  for (const [conversation, members] of [
+    [direct, [admin, operator]],
+    [responseTeam, [admin, operator, viewer]],
+  ] as const) {
+    for (const member of members) {
+      const existing = await participants.findOne({
+        where: { conversationId: conversation.id, userId: member.id },
+      });
+      if (!existing) {
+        await participants.save({
+          organizationId,
+          conversationId: conversation.id,
+          userId: member.id,
+          lastReadMessageId: null,
+          lastReadAt: null,
+        });
+      }
+    }
+  }
+
+  const samples = [
+    {
+      conversation: direct,
+      sender: admin,
+      clientMessageId: '10000000-0000-4000-8000-000000000001',
+      body: 'Morning Jordan — the operations board is ready for review.',
+    },
+    {
+      conversation: direct,
+      sender: operator,
+      clientMessageId: '10000000-0000-4000-8000-000000000002',
+      body: 'Confirmed. I will monitor the Central response queue.',
+    },
+    {
+      conversation: responseTeam,
+      sender: operator,
+      clientMessageId: '10000000-0000-4000-8000-000000000003',
+      body: 'Central team: Navigator 500 is offline and needs a connectivity check.',
+    },
+  ];
+  for (const sample of samples) {
+    const existing = await messages.findOneBy({
+      organizationId,
+      senderUserId: sample.sender.id,
+      clientMessageId: sample.clientMessageId,
+    });
+    if (!existing) {
+      const saved = await messages.save({
+        organizationId,
+        conversationId: sample.conversation.id,
+        senderUserId: sample.sender.id,
+        clientMessageId: sample.clientMessageId,
+        body: sample.body,
+      });
+      sample.conversation.lastMessageAt = saved.createdAt;
+      await conversations.save(sample.conversation);
+    }
+  }
+}
 
 async function seed() {
   await dataSource.initialize();
@@ -126,6 +231,27 @@ async function seed() {
           });
         }
       }
+      const existingUsers = await manager.getRepository(User).find({
+        where: { organizationId: existing.id },
+      });
+      const admin = existingUsers.find((user) =>
+        user.email.startsWith('admin@'),
+      );
+      const operator = existingUsers.find(
+        (user) => user.email === 'operator@northstar.example',
+      );
+      const viewer = existingUsers.find(
+        (user) => user.email === 'viewer@northstar.example',
+      );
+      if (admin && operator && viewer) {
+        await ensureDemoMessaging(
+          manager,
+          existing.id,
+          admin,
+          operator,
+          viewer,
+        );
+      }
       process.stdout.write('Refreshed existing Northstar demo seed.\n');
       return;
     }
@@ -193,7 +319,7 @@ async function seed() {
       credentialVersion: 0,
       roles: [roles.get('Operator')!],
     });
-    await users.save({
+    const viewer = await users.save({
       organizationId: organization.id,
       email: 'viewer@northstar.example',
       passwordHash,
@@ -362,6 +488,13 @@ async function seed() {
         context: { source: 'development-seed' },
       },
     ]);
+    await ensureDemoMessaging(
+      manager,
+      organization.id,
+      admin,
+      operator,
+      viewer,
+    );
     process.stdout.write(
       'Seeded Northstar Field Services. Login: northstar / ' +
         (process.env.DEMO_ADMIN_EMAIL ?? 'admin@northstar.example') +

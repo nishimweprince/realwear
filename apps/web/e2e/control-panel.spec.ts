@@ -91,6 +91,131 @@ test("mobile navigation closes after selecting a destination", async ({
   await expect(page.getByRole("dialog")).not.toBeVisible();
 });
 
+test("organization overview exposes responsive, accessible operational charts", async ({
+  page,
+}) => {
+  await signIn(page);
+  await expect(
+    page.getByRole("heading", { name: "Operational overview" }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("img", {
+      name: "Consultations started, completed, and failed over time",
+    }),
+  ).toBeVisible();
+  await expect(page.getByText("Operational pulse")).toBeVisible();
+  const sevenDaySummary = page.waitForResponse(
+    (response) =>
+      response.url().includes("/dashboard/summary") &&
+      response.url().includes("range=7d") &&
+      response.ok(),
+  );
+  await page.getByLabel("Dashboard date range").selectOption("7d");
+  await sevenDaySummary;
+  await expect(page.getByLabel("Dashboard date range")).toHaveValue("7d");
+  await expect(
+    page.getByRole("img", {
+      name: "Consultations started, completed, and failed over time",
+    }),
+  ).toBeVisible();
+  await page.screenshot({
+    path: "../../screenshots/phase-5-organization-overview-desktop.png",
+    fullPage: true,
+  });
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(
+    page.getByRole("img", {
+      name: "Consultations started, completed, and failed over time",
+    }),
+  ).toBeVisible();
+  await page.screenshot({
+    path: "../../screenshots/phase-5-organization-overview-mobile.png",
+    fullPage: true,
+  });
+});
+
+test("two workspace users exchange persistent real-time messages", async ({
+  browser,
+  page: admin,
+}) => {
+  const operatorContext = await browser.newContext({
+    baseURL: "http://127.0.0.1:5174",
+  });
+  const operator = await operatorContext.newPage();
+  const body = `Live staging update ${Date.now()}`;
+  const reply = `Acknowledged ${Date.now()}`;
+
+  try {
+    await Promise.all([
+      signIn(admin),
+      signIn(operator, "operator@northstar.example"),
+    ]);
+    await Promise.all([
+      admin
+        .getByRole("navigation", { name: "Primary navigation" })
+        .getByRole("link", { name: /^Messages/ })
+        .click(),
+      operator
+        .getByRole("navigation", { name: "Primary navigation" })
+        .getByRole("link", { name: /^Messages/ })
+        .click(),
+    ]);
+    await expect(
+      admin.getByRole("heading", { name: "Messages" }),
+    ).toBeVisible();
+    await expect(
+      operator.getByRole("heading", { name: "Messages" }),
+    ).toBeVisible();
+    await expect(admin.getByText("Messaging connected").first()).toBeAttached();
+    await expect(
+      operator.getByText("Messaging connected").first(),
+    ).toBeAttached();
+
+    await admin
+      .getByRole("button", { name: /Jordan Lee/ })
+      .first()
+      .click();
+    await operator
+      .getByRole("button", { name: /Avery Morgan/ })
+      .first()
+      .click();
+
+    await admin.getByLabel("Message Jordan Lee").fill(body);
+    await expect(operator.getByText("Avery is typing…")).toBeVisible();
+    await admin.getByRole("button", { name: "Send message" }).click();
+    await expect(
+      operator
+        .getByRole("log", { name: "Messages in Avery Morgan" })
+        .getByText(body, { exact: true }),
+    ).toBeVisible({ timeout: 10_000 });
+
+    await operator.getByLabel("Message Avery Morgan").fill(reply);
+    await operator.getByRole("button", { name: "Send message" }).click();
+    await expect(
+      admin
+        .getByRole("log", { name: "Messages in Jordan Lee" })
+        .getByText(reply, { exact: true }),
+    ).toBeVisible({ timeout: 10_000 });
+    await expect(admin.getByLabel("Read").last()).toBeVisible({
+      timeout: 10_000,
+    });
+    await admin.screenshot({
+      path: "../../screenshots/phase-5-messaging-desktop.png",
+      fullPage: true,
+    });
+
+    await admin.setViewportSize({ width: 390, height: 844 });
+    await expect(admin.getByLabel("Back to conversations")).toBeVisible();
+    await admin.screenshot({
+      path: "../../screenshots/phase-5-messaging-mobile.png",
+      fullPage: true,
+    });
+  } finally {
+    await operatorContext.close();
+  }
+});
+
 test("two portal users complete a consultation through the fake provider boundary", async ({
   browser,
   page: admin,
@@ -116,7 +241,9 @@ test("two portal users complete a consultation through the fake provider boundar
     };
     await signIn(operator, "operator@northstar.example");
 
-    await admin.getByRole("link", { name: "Consultations" }).click();
+    await admin
+      .getByRole("link", { name: "Consultations", exact: true })
+      .click();
     await admin.getByRole("button", { name: "Start consultation" }).click();
     const composer = admin.getByRole("dialog", {
       name: "Start a consultation",
@@ -375,7 +502,9 @@ test("a browser-enrolled device exits immediately when the host ends for everyon
       .toEqual({ status: "online", hasLastSeenAt: true });
 
     await signIn(admin);
-    await admin.getByRole("link", { name: "Consultations" }).click();
+    await admin
+      .getByRole("link", { name: "Consultations", exact: true })
+      .click();
     await admin.getByRole("button", { name: "Start consultation" }).click();
     const composer = admin.getByRole("dialog", {
       name: "Start a consultation",
@@ -503,7 +632,7 @@ test("operator pairs, calls, and controls a headset with wearer custody", async 
     Authorization: `Bearer ${pairedSession.accessToken}`,
   };
 
-  await page.getByRole("link", { name: "Consultations" }).click();
+  await page.getByRole("link", { name: "Consultations", exact: true }).click();
   await page.getByRole("button", { name: "Start consultation" }).click();
   const composer = page.getByRole("dialog", { name: "Start a consultation" });
   await composer

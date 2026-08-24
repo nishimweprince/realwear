@@ -13,6 +13,7 @@ import {
 import { EmailModule } from '../email/email.module';
 import { UsersController } from './users.controller';
 import { UsersService } from './users.service';
+import { MessagingModule } from '../messaging/messaging.module';
 
 @Module({
   imports: [
@@ -27,6 +28,7 @@ import { UsersService } from './users.service';
     AuthModule,
     EmailModule,
     AuditModule,
+    MessagingModule,
   ],
   controllers: [UsersController],
   providers: [UsersService],

@@ -33,6 +33,7 @@ import {
 import { EmailService } from '../email/email.service';
 import { CreateUserDto } from './dto/create-user.dto';
 import { UpdateUserDto } from './dto/update-user.dto';
+import { MessagingGatewayService } from '../messaging/messaging-gateway.service';
 
 @Injectable()
 export class UsersService {
@@ -47,6 +48,7 @@ export class UsersService {
     private readonly tokens: AuthTokenService,
     private readonly email: EmailService,
     private readonly audit: AuditService,
+    private readonly messagingGateway: MessagingGatewayService,
   ) {}
 
   async list(organizationId: string, query: PageQueryDto) {
@@ -377,6 +379,9 @@ export class UsersService {
         targetId: id,
       });
     }
+    if (result.auditAction === 'user.disabled') {
+      this.messagingGateway.disconnectUser(id, 'account_disabled');
+    }
     return result.user;
   }
 
@@ -394,6 +399,7 @@ export class UsersService {
       await this.invalidateAccount(manager, organizationId, user);
       await manager.getRepository(User).softRemove(user);
     });
+    this.messagingGateway.disconnectUser(id, 'account_deleted');
   }
 
   private async invalidateAccount(

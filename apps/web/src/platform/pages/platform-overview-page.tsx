@@ -1,6 +1,14 @@
 import { useQuery } from "@tanstack/react-query";
-import { ArrowRight, Building2, TriangleAlert } from "lucide-react";
+import {
+  ArrowRight,
+  Building2,
+  MessageSquare,
+  RadioTower,
+  TriangleAlert,
+  Users,
+} from "lucide-react";
 import { Link } from "react-router-dom";
+import { lazy, Suspense } from "react";
 import { PageHeader } from "../../components/layout/page-header";
 import { ErrorState, LoadingState } from "../../components/state/state-panel";
 import { Button } from "../../components/ui/button";
@@ -8,6 +16,12 @@ import { platformApi } from "../client";
 import type { PlatformMetrics, PlatformOperations } from "../types";
 import { formatBytes } from "../platform-formatters";
 import { MetricCell, MetricGrid } from "../platform-ui";
+
+const ActivityChart = lazy(() =>
+  import("../../components/charts/activity-chart").then((module) => ({
+    default: module.ActivityChart,
+  })),
+);
 
 export function PlatformOverviewPage() {
   const metrics = useQuery({
@@ -72,6 +86,64 @@ export function PlatformOverviewPage() {
           />
         </MetricGrid>
       )}
+      {metrics.data && (
+        <section className="panel overflow-hidden">
+          <div className="panel-label flex justify-between">
+            <span>Platform adoption pulse</span>
+            <span>Aggregate counts only</span>
+          </div>
+          <div className="relative grid divide-y divide-[#d7e1e8] sm:grid-cols-2 sm:divide-x sm:divide-y-0 lg:grid-cols-4">
+            <PlatformPulse
+              icon={Users}
+              label="Tenant people"
+              value={metrics.data.adoption.tenantUsers}
+            />
+            <PlatformPulse
+              icon={RadioTower}
+              label="Field devices"
+              value={metrics.data.adoption.devices}
+            />
+            <PlatformPulse
+              icon={MessageSquare}
+              label="Conversations"
+              value={metrics.data.adoption.conversations}
+            />
+            <PlatformPulse
+              icon={MessageSquare}
+              label="Messages"
+              value={metrics.data.adoption.messages}
+            />
+          </div>
+        </section>
+      )}
+      {metrics.data && (
+        <section className="panel overflow-hidden">
+          <div className="panel-label">
+            Aggregate consultation flow · 30 days UTC
+          </div>
+          <div className="p-5 sm:p-6">
+            <h2 className="text-xl font-medium">Platform workload signal</h2>
+            <p className="mt-1 text-[12px] text-[#667987]">
+              Counts and outcomes only. Organization identities, participants,
+              and consultation details are unavailable here.
+            </p>
+            <div className="mt-5">
+              <Suspense
+                fallback={
+                  <div className="grid min-h-64 place-items-center text-[11px] text-[#667987]">
+                    Preparing chart
+                  </div>
+                }
+              >
+                <ActivityChart
+                  rows={metrics.data.trends.consultations}
+                  ariaLabel="Aggregate consultations started, completed, and failed over the last 30 days"
+                />
+              </Suspense>
+            </div>
+          </div>
+        </section>
+      )}
       <div className="grid gap-5 lg:grid-cols-[1.35fr_.65fr]">
         <section className="panel overflow-hidden">
           <div className="panel-label">Lifecycle watch</div>
@@ -112,6 +184,28 @@ export function PlatformOverviewPage() {
             cannot enter workspaces or inspect tenant-owned operational content.
           </p>
         </aside>
+      </div>
+    </div>
+  );
+}
+
+function PlatformPulse({
+  icon: Icon,
+  label,
+  value,
+}: {
+  icon: typeof Users;
+  label: string;
+  value: number;
+}) {
+  return (
+    <div className="flex items-center gap-3 p-4 sm:p-5">
+      <span className="grid size-9 place-items-center rounded-md border border-[#c7d5de] bg-white text-[#3f7ca6]">
+        <Icon size={17} />
+      </span>
+      <div>
+        <p className="equipment-label text-[#667987]">{label}</p>
+        <p className="mt-1 text-2xl font-medium tracking-[-.03em]">{value}</p>
       </div>
     </div>
   );
