@@ -70,7 +70,7 @@ export class RbacService implements OnApplicationBootstrap {
         .map((key) => byKey.get(key))
         .filter(
           (permission): permission is Permission =>
-            Boolean(permission) && !existingIds.has(permission.id),
+            permission !== undefined && !existingIds.has(permission.id),
         );
       if (missing.length === 0) continue;
       role.permissions = [...role.permissions, ...missing];
