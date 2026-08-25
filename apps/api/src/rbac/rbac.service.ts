@@ -1,7 +1,9 @@
 import {
   ConflictException,
   Injectable,
+  Logger,
   NotFoundException,
+  OnApplicationBootstrap,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, In, Repository } from 'typeorm';
@@ -12,9 +14,16 @@ import {
   SetUserRolesDto,
   UpdateRoleDto,
 } from './dto/role.dto';
+import {
+  describePermission,
+  PERMISSION_CATALOG,
+  STARTER_ROLE_PERMISSIONS,
+} from './permission-catalog';
 
 @Injectable()
-export class RbacService {
+export class RbacService implements OnApplicationBootstrap {
+  private readonly logger = new Logger(RbacService.name);
+
   constructor(
     @InjectRepository(Permission)
     private readonly permissions: Repository<Permission>,
@@ -22,6 +31,55 @@ export class RbacService {
     @InjectRepository(User) private readonly users: Repository<User>,
     private readonly dataSource: DataSource,
   ) {}
+
+  async onApplicationBootstrap() {
+    try {
+      await this.reconcileCatalog();
+    } catch (error) {
+      this.logger.error('Permission catalog reconciliation failed', error);
+    }
+  }
+
+  /**
+   * Existing organizations only get a starter role's permissions as they
+   * stood when that organization was onboarded (see
+   * OrganizationsService.onboard). When PERMISSION_CATALOG grows, this keeps
+   * every organization's system roles (OrgAdmin/Operator/Viewer) in sync by
+   * additively granting the newly catalogued starter permissions — it never
+   * revokes a permission, so manual grants on a starter role are preserved.
+   */
+  async reconcileCatalog() {
+    await this.permissions.upsert(PERMISSION_CATALOG.map(describePermission), [
+      'key',
+    ]);
+    const catalog = await this.permissions.find();
+    const byKey = new Map(
+      catalog.map((permission) => [permission.key, permission]),
+    );
+    const systemRoles = await this.roles.find({
+      where: { isSystem: true },
+      relations: { permissions: true },
+    });
+    for (const role of systemRoles) {
+      const starterKeys = STARTER_ROLE_PERMISSIONS[role.name];
+      if (!starterKeys) continue;
+      const existingIds = new Set(
+        role.permissions.map((permission) => permission.id),
+      );
+      const missing = starterKeys
+        .map((key) => byKey.get(key))
+        .filter(
+          (permission): permission is Permission =>
+            Boolean(permission) && !existingIds.has(permission.id),
+        );
+      if (missing.length === 0) continue;
+      role.permissions = [...role.permissions, ...missing];
+      await this.roles.save(role);
+      this.logger.log(
+        `Granted ${missing.length} new permission(s) to ${role.name} in organization ${role.organizationId}`,
+      );
+    }
+  }
 
   listPermissions() {
     return this.permissions.find({ order: { resource: 'ASC', action: 'ASC' } });
