@@ -11,6 +11,7 @@ import {
 } from "../calls/device-preflight";
 import { FakeCallStage } from "../calls/fake-call-stage";
 import { LiveKitCallStage } from "../calls/livekit-call-stage";
+import { useDeviceGateway } from "../device-gateway/device-gateway-context";
 
 export function DeviceCallRoom({
   callId,
@@ -19,6 +20,7 @@ export function DeviceCallRoom({
   callId: string;
   mode: "audio" | "video";
 }) {
+  const gateway = useDeviceGateway();
   const [joined, setJoined] = useState<{
     response: CallConnectionResponse;
     selection: DeviceSelection;
@@ -30,6 +32,7 @@ export function DeviceCallRoom({
     useDeviceSessionStore.getState().setActiveCallId(null);
   const leaveCall = useMutation({
     mutationFn: async () => {
+      await gateway.ensureAccessToken();
       await deviceApi
         .post(`/device/calls/${callId}/leave`)
         .catch(() => undefined);
@@ -37,14 +40,17 @@ export function DeviceCallRoom({
     onSettled: leaveLocal,
   });
   const join = useMutation({
-    mutationFn: async (selection: DeviceSelection) => ({
-      response: (
-        await deviceApi.post<CallConnectionResponse>(
-          `/device/calls/${callId}/join`,
-        )
-      ).data,
-      selection,
-    }),
+    mutationFn: async (selection: DeviceSelection) => {
+      await gateway.ensureAccessToken();
+      return {
+        response: (
+          await deviceApi.post<CallConnectionResponse>(
+            `/device/calls/${callId}/join`,
+          )
+        ).data,
+        selection,
+      };
+    },
     onSuccess: setJoined,
   });
 

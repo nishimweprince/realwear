@@ -115,6 +115,7 @@ export interface ContactGroup extends EntityBase {
 // fields the DTO doesn't declare.
 export interface CollectedHardwareProfile {
   userAgent: string | null;
+  manufacturer: string | null;
   platform: string | null;
   platformVersion: string | null;
   model: string | null;
@@ -137,7 +138,7 @@ export interface CollectedHardwareProfile {
 // server-side (see toHardwareProfile in device-auth.service.ts), never sent
 // by the client.
 export interface HardwareProfile extends CollectedHardwareProfile {
-  capturedFrom: "browser";
+  capturedFrom: "browser" | "headset";
 }
 
 export interface Device extends EntityBase {

@@ -67,6 +67,7 @@ export async function collectHardwareProfile(): Promise<CollectedHardwareProfile
 
   return {
     userAgent: navigator.userAgent?.slice(0, 512) ?? null,
+    manufacturer: null,
     platform: highEntropy.platform ?? uaData?.platform ?? null,
     platformVersion: highEntropy.platformVersion ?? null,
     model: highEntropy.model || null,

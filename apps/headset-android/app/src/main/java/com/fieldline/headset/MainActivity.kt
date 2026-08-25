@@ -7,10 +7,12 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.graphics.Color
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.speech.tts.TextToSpeech
+import android.provider.Settings
 import android.view.Gravity
 import android.view.ViewGroup
 import android.widget.LinearLayout
@@ -23,6 +25,7 @@ import kotlinx.coroutines.launch
 import org.json.JSONObject
 import java.time.Instant
 import java.util.Locale
+import java.util.UUID
 
 class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
     private val client by lazy { FieldlineClient(this) }
@@ -35,7 +38,8 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
     private var pendingActions = emptySet<ControlAction>()
     private var controlHolder = "Remote observer"
     private var grantExpiresAt = 0L
-    private var gateway: okhttp3.WebSocket? = null
+    private var gatewayState = GatewayConnectionState.CONNECTING
+    private val deviceIdentifier by lazy(::resolveDeviceIdentifier)
     private val custodyClock = Handler(Looper.getMainLooper())
     private val custodyTick = object : Runnable {
         override fun run() {
@@ -57,9 +61,15 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
         speech = TextToSpeech(this, this)
         media = LiveKitSession(this, lifecycleScope, ::executeControl)
         requestMediaPermissions()
-        if (client.deviceId != null) lifecycleScope.launch {
-            runCatching { client.refresh(); connectGateway() }
-                .onFailure { show(HeadsetScreen.Pairing(message = "Pairing expired. Speak a new code.")) }
+        if (client.deviceId != null) {
+            show(
+                HeadsetScreen.Message(
+                    "Headset enrolled",
+                    "Restoring the secure device connection.",
+                    listOf("Call target"),
+                ),
+            )
+            connectGateway()
         } else render()
     }
 
@@ -76,7 +86,7 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
     }
 
     override fun onDestroy() {
-        gateway?.close(1000, "activity_closed")
+        client.shutdown()
         custodyClock.removeCallbacks(custodyTick)
         media.disconnect()
         speech.shutdown()
@@ -118,7 +128,7 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
             }
             command == "Back" && screen is HeadsetScreen.Agendas -> show(HeadsetScreen.Targets(DEVICE_CALL_TARGETS))
             command == "End call" && screen is HeadsetScreen.Active -> {
-                media.disconnect(); show(HeadsetScreen.Message("Call ended", "You left the consultation.", "Say \"Call target\""))
+                media.disconnect(); show(HeadsetScreen.Message("Call ended", "You left the consultation.", listOf("Call target")))
             }
         }
         registerCommands()
@@ -127,8 +137,19 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
     private fun pair() = lifecycleScope.launch {
         val pairing = screen as HeadsetScreen.Pairing
         if (pairing.code.length != 6) return@launch show(pairing.copy(message = "Six digits are required"))
-        runCatching { client.pair(WORKSPACE, DEVICE_IDENTIFIER, pairing.code, BuildConfig.VERSION_NAME) }
-            .onSuccess { connectGateway(); show(HeadsetScreen.Message("Headset paired", "Credential secured on this device.", "Waiting for calls")) }
+        runCatching {
+            client.pair(
+                BuildConfig.WORKSPACE,
+                deviceIdentifier,
+                pairing.code,
+                BuildConfig.VERSION_NAME,
+                hardwareProfile(),
+            )
+        }
+            .onSuccess {
+                connectGateway()
+                show(HeadsetScreen.Message("Headset paired", "Credential secured on this device.", listOf("Call target")))
+            }
             .onFailure { show(pairing.copy(message = "${it.message}. Say the code again.")) }
     }
 
@@ -140,12 +161,12 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
             media.connect(connection.getString("url"), connection.getString("token"))
         }.onSuccess {
             show(HeadsetScreen.Active(callId, agenda, "Remote participant connected", "You hold camera"))
-        }.onFailure { show(HeadsetScreen.Message("Call unavailable", it.message ?: "Join failed", "Say \"Try again\"")) }
+        }.onFailure { show(HeadsetScreen.Message("Call unavailable", it.message ?: "Join failed", listOf("Call target"))) }
     }
 
     private fun declineCall(callId: String) = lifecycleScope.launch {
         client.respond(callId, "decline")
-        show(HeadsetScreen.Message("Call declined", "The caller was notified.", "Waiting for another call"))
+        show(HeadsetScreen.Message("Call declined", "The caller was notified.", listOf("Call target")))
     }
 
     private fun startDeviceCall(name: String, userId: String, agenda: String) = lifecycleScope.launch {
@@ -155,7 +176,7 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
             val connection = created.getJSONObject("connection")
             media.connect(connection.getString("url"), connection.getString("token"))
         }.onFailure {
-            show(HeadsetScreen.Message("No answer", it.message ?: "Call could not start", "Say \"Call target\""))
+            show(HeadsetScreen.Message("No answer", it.message ?: "Call could not start", listOf("Call target")))
         }
     }
 
@@ -202,7 +223,20 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
     }
 
     private fun connectGateway() {
-        gateway = client.gateway { event -> runOnUiThread { onGatewayEvent(event) } }
+        client.startGateway(
+            onEvent = { event -> runOnUiThread { onGatewayEvent(event) } },
+            onStatus = { status ->
+                runOnUiThread {
+                    gatewayState = status
+                    render()
+                }
+            },
+            onRevoked = {
+                runOnUiThread {
+                    show(HeadsetScreen.Pairing(message = "Pairing expired. Speak a new code."))
+                }
+            },
+        )
     }
 
     private fun onGatewayEvent(event: JSONObject) {
@@ -212,7 +246,7 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
                 show(HeadsetScreen.Ring(
                     payload.getString("callId"),
                     payload.optString("callerName", "Organization colleague"),
-                    WORKSPACE,
+                    BuildConfig.WORKSPACE,
                     payload.optString("agenda", "Agenda not recorded"),
                     payload.optString("recordingMode", "off"),
                 ))
@@ -239,7 +273,7 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
                 HeadsetScreen.Message(
                     event.optString("type").removePrefix("call.").replaceFirstChar { it.uppercase() },
                     "The invitation is no longer available.",
-                    "Say \"Call target\"",
+                    listOf("Call target"),
                 ),
             )
         }
@@ -262,47 +296,58 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
             else -> "YOU HOLD CAMERA"
         }
         root.addView(line(custody, 22, Color.rgb(159, 179, 192)))
+        if (client.deviceId != null) {
+            val connection = when (gatewayState) {
+                GatewayConnectionState.CONNECTED -> "CONNECTED"
+                GatewayConnectionState.CONNECTING -> "CONNECTING…"
+                GatewayConnectionState.RECONNECTING -> "OFFLINE — RETRYING"
+                GatewayConnectionState.REVOKED -> "PAIRING REVOKED"
+            }
+            root.addView(line(connection, 18, Color.rgb(216, 183, 116)))
+        }
         when (val value = screen) {
             is HeadsetScreen.Pairing -> {
                 root.addView(line("PAIR HEADSET", 22, Color.rgb(159, 179, 192)))
+                root.addView(line("Device ID · $deviceIdentifier", 18, Color.rgb(159, 179, 192)))
                 root.addView(line(value.code.padEnd(6, '—').chunked(3).joinToString(" "), 34, Color.WHITE))
                 root.addView(line(value.message, 22, Color.rgb(216, 183, 116)))
-                root.addView(command("Say each digit")); root.addView(command("Say \"Delete digit\"")); root.addView(command("Say \"Pair device\""))
+                root.addView(command("Say each digit"))
+                commandsFor(value).filterNot(DIGITS.keys::contains).forEach { root.addView(command("Say \"$it\"")) }
             }
             is HeadsetScreen.Ring -> {
                 root.addView(line("INCOMING ${value.captureMode.uppercase()} CALL", 22, Color.rgb(216, 183, 116)))
                 root.addView(line(value.agenda, 34, Color.WHITE))
                 root.addView(line("${value.caller} · ${value.organization}", 22, Color.rgb(159, 179, 192)))
-                root.addView(command("Say \"Accept call\"")); root.addView(command("Say \"Decline\""))
+                commandsFor(value).forEach { root.addView(command("Say \"$it\"")) }
             }
             is HeadsetScreen.Waiting -> {
                 root.addView(line(value.agenda, 34, Color.WHITE))
                 root.addView(line("${value.target} · ${value.state}", 22, Color.rgb(159, 179, 192)))
-                root.addView(command("Say \"Cancel call\""))
             }
             is HeadsetScreen.Targets -> {
                 root.addView(line("CALL AN ORGANIZATION TARGET", 34, Color.WHITE))
-                value.targets.forEach { (name, _) -> root.addView(command("Say \"Call $name\"")) }
+                commandsFor(value).forEach { root.addView(command("Say \"$it\"")) }
             }
             is HeadsetScreen.Agendas -> {
                 root.addView(line("WHAT NEEDS ATTENTION?", 22, Color.rgb(216, 183, 116)))
                 root.addView(line(value.target, 30, Color.WHITE))
-                value.choices.forEach { choice ->
-                    root.addView(command("Say \"Agenda ${choice.command}\""))
+                val commands = commandsFor(value)
+                value.choices.forEachIndexed { index, choice ->
+                    root.addView(command("Say \"${commands[index]}\""))
                     root.addView(line(choice.agenda, 18, Color.rgb(159, 179, 192)))
                 }
-                root.addView(command("Say \"Back\""))
+                root.addView(command("Say \"${commands.last()}\""))
             }
             is HeadsetScreen.Active -> {
                 root.addView(line(value.agenda, 30, Color.WHITE))
                 root.addView(line(value.participants, 22, Color.rgb(159, 179, 192)))
                 root.addView(line(value.confirmation, 22, Color.rgb(159, 179, 192)))
-                if (pendingGrantId != null) root.addView(command("Say \"Grant control\""))
-                if (activeGrantId != null) root.addView(command("Say \"Stop control\""))
-                root.addView(command("Say \"Mute\"")); root.addView(command("Say \"End call\""))
+                commandsFor(value).forEach { root.addView(command("Say \"$it\"")) }
             }
             is HeadsetScreen.Message -> {
-                root.addView(line(value.title, 34, Color.WHITE)); root.addView(line(value.detail, 22, Color.rgb(159, 179, 192))); root.addView(command(value.nextCommand))
+                root.addView(line(value.title, 34, Color.WHITE))
+                root.addView(line(value.detail, 22, Color.rgb(159, 179, 192)))
+                commandsFor(value).forEach { root.addView(command("Say \"$it\"")) }
             }
         }
         setContentView(root)
@@ -317,20 +362,45 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
     private fun speak(text: String) { speech.speak(text, TextToSpeech.QUEUE_FLUSH, null, "fieldline") }
 
     private fun registerCommands() {
-        val commands = when (screen) {
+        val commands = commandsFor(screen)
+        sendBroadcast(Intent(ACTION_OVERRIDE).putExtra(EXTRA_SOURCE, packageName).putStringArrayListExtra(EXTRA_COMMANDS, ArrayList(commands)))
+    }
+
+    private fun commandsFor(value: HeadsetScreen): List<String> = when (value) {
             is HeadsetScreen.Pairing -> DIGITS.keys + listOf("Delete digit", "Pair device")
             is HeadsetScreen.Ring -> listOf("Accept call", "Decline")
             is HeadsetScreen.Active -> listOfNotNull("Mute", "End call", pendingGrantId?.let { "Grant control" }, activeGrantId?.let { "Stop control" })
-            is HeadsetScreen.Targets -> screen.let { value ->
-                (value as HeadsetScreen.Targets).targets.map { "Call ${it.first}" }
-            }
-            is HeadsetScreen.Agendas -> screen.let { value ->
-                (value as HeadsetScreen.Agendas).choices.map { "Agenda ${it.command}" } + "Back"
-            }
-            is HeadsetScreen.Message -> listOf("Call target")
+            is HeadsetScreen.Targets -> value.targets.map { "Call ${it.first}" }
+            is HeadsetScreen.Agendas -> value.choices.map { "Agenda ${it.command}" } + "Back"
+            is HeadsetScreen.Message -> value.commands
             else -> emptyList()
         }
-        sendBroadcast(Intent(ACTION_OVERRIDE).putExtra(EXTRA_SOURCE, packageName).putStringArrayListExtra(EXTRA_COMMANDS, ArrayList(commands)))
+
+    private fun hardwareProfile() = JSONObject()
+        .put("manufacturer", Build.MANUFACTURER)
+        .put("model", Build.MODEL)
+        .put("platform", "Android")
+        .put("platformVersion", Build.VERSION.RELEASE)
+        .put("mobile", true)
+        .put(
+            "screen",
+            JSONObject()
+                .put("width", resources.displayMetrics.widthPixels)
+                .put("height", resources.displayMetrics.heightPixels)
+                .put("pixelRatio", resources.displayMetrics.density.toDouble()),
+        )
+
+    private fun resolveDeviceIdentifier(): String {
+        val androidId = Settings.Secure.getString(contentResolver, Settings.Secure.ANDROID_ID)
+            ?.trim()
+            ?.takeIf { it.isNotEmpty() }
+        if (androidId != null) return "RW-${androidId.uppercase()}"
+        val preferences = getSharedPreferences("device-identity", Context.MODE_PRIVATE)
+        val existing = preferences.getString("fallback-id", null)
+        if (existing != null) return existing
+        return "RW-${UUID.randomUUID().toString().replace("-", "").take(16).uppercase()}".also {
+            preferences.edit().putString("fallback-id", it).apply()
+        }
     }
 
     private fun requestMediaPermissions() {
@@ -340,8 +410,6 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
     }
 
     companion object {
-        private const val WORKSPACE = "northstar"
-        private const val DEVICE_IDENTIFIER = "RW-NAV5-CEN-001"
         private const val ACTION_OVERRIDE = "com.realwear.wearhf.intent.action.OVERRIDE_COMMANDS"
         private const val ACTION_RESTORE = "com.realwear.wearhf.intent.action.RESTORE_COMMANDS"
         private const val ACTION_SPEECH = "com.realwear.wearhf.intent.action.SPEECH_EVENT"

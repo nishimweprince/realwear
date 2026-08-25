@@ -15,25 +15,6 @@ import {
   ValidateNested,
 } from 'class-validator';
 
-export class PairDeviceDto {
-  @IsString()
-  @MaxLength(80)
-  organizationSlug!: string;
-
-  @IsString()
-  @MaxLength(160)
-  identifier!: string;
-
-  @IsString()
-  @Length(6, 6)
-  code!: string;
-
-  @IsOptional()
-  @IsString()
-  @MaxLength(40)
-  appVersion?: string;
-}
-
 export class DeviceTokenDto {
   @IsUUID()
   deviceId!: string;
@@ -107,6 +88,11 @@ export class HardwareProfileDto {
   @IsOptional()
   @IsString()
   @MaxLength(120)
+  manufacturer?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
   platform?: string;
 
   @IsOptional()
@@ -161,6 +147,30 @@ export class HardwareProfileDto {
   @ValidateNested()
   @Type(() => MediaProfileDto)
   media?: MediaProfileDto;
+}
+
+export class PairDeviceDto {
+  @IsString()
+  @MaxLength(80)
+  organizationSlug!: string;
+
+  @IsString()
+  @MaxLength(160)
+  identifier!: string;
+
+  @IsString()
+  @Length(6, 6)
+  code!: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(40)
+  appVersion?: string;
+
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => HardwareProfileDto)
+  hardwareProfile?: HardwareProfileDto;
 }
 
 export class ResolveEnrollmentDto {

@@ -18,7 +18,6 @@ import {
   DeviceCredential,
   DeviceProvisioningCode,
   DeviceSession,
-  DeviceStatus,
   OrganizationStatus,
 } from '../database/entities';
 import type { HardwareProfile } from '../database/entities';
@@ -33,6 +32,7 @@ import type {
   PairDeviceDto,
 } from './dto/device-auth.dto';
 import { DeviceGatewayService } from './device-gateway.service';
+import { resolveDeviceStatus } from '../devices/device-state-machine';
 
 const DEFAULT_CAPABILITIES = ['call', 'zoom', 'torch', 'capture'];
 
@@ -42,10 +42,12 @@ const DEFAULT_CAPABILITIES = ['call', 'zoom', 'torch', 'capture'];
  */
 function toHardwareProfile(
   input: HardwareProfileDto | undefined,
+  capturedFrom: HardwareProfile['capturedFrom'],
 ): HardwareProfile | null {
   if (!input) return null;
   return {
     userAgent: input.userAgent ?? null,
+    manufacturer: input.manufacturer ?? null,
     platform: input.platform ?? null,
     platformVersion: input.platformVersion ?? null,
     model: input.model ?? null,
@@ -57,7 +59,7 @@ function toHardwareProfile(
     languages: input.languages ?? [],
     timeZone: input.timeZone ?? null,
     media: input.media ?? null,
-    capturedFrom: 'browser',
+    capturedFrom,
   };
 }
 
@@ -226,8 +228,14 @@ export class DeviceAuthService {
         rotatedAt: null,
         lastUsedAt: null,
       });
-      device.status = DeviceStatus.Offline;
+      const hardwareProfile = toHardwareProfile(
+        input.hardwareProfile,
+        'headset',
+      );
+      device.status = resolveDeviceStatus(true, false);
       device.appVersion = input.appVersion?.trim() ?? device.appVersion;
+      device.hardwareProfile = hardwareProfile;
+      device.hardwareProfileCapturedAt = hardwareProfile ? new Date() : null;
       await manager.getRepository(Device).save(device);
     });
     await this.audit.record({
@@ -236,7 +244,11 @@ export class DeviceAuthService {
       action: 'device.paired',
       targetType: 'device',
       targetId: device.id,
-      context: { appVersion: input.appVersion ?? null },
+      context: {
+        appVersion: input.appVersion ?? null,
+        platform: input.hardwareProfile?.platform ?? null,
+        model: input.hardwareProfile?.model ?? null,
+      },
     });
     return {
       device: {
@@ -303,7 +315,7 @@ export class DeviceAuthService {
     const label = input.label?.trim();
     if (label) device.label = label;
 
-    const hardwareProfile = toHardwareProfile(input.hardwareProfile);
+    const hardwareProfile = toHardwareProfile(input.hardwareProfile, 'browser');
     const credential = randomBytes(32).toString('base64url');
     await this.dataSource.transaction(async (manager) => {
       record.consumedAt = new Date();
@@ -319,7 +331,7 @@ export class DeviceAuthService {
       });
       device.hardwareProfile = hardwareProfile;
       device.hardwareProfileCapturedAt = hardwareProfile ? new Date() : null;
-      device.status = DeviceStatus.Offline;
+      device.status = resolveDeviceStatus(true, false);
       device.appVersion = input.appVersion?.trim() ?? device.appVersion;
       await manager.getRepository(Device).save(device);
     });
@@ -455,7 +467,7 @@ export class DeviceAuthService {
           { deviceId, organizationId, disconnectedAt: IsNull() },
           { disconnectedAt: new Date() },
         );
-      device.status = DeviceStatus.Unprovisioned;
+      device.status = resolveDeviceStatus(false, false);
       device.lastSeenAt = null;
       await manager.getRepository(Device).save(device);
     });

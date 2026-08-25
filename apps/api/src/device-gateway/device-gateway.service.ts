@@ -7,12 +7,8 @@ import type { Server } from 'node:http';
 import { createClient, type RedisClientType } from 'redis';
 import { IsNull, Repository } from 'typeorm';
 import { WebSocket, WebSocketServer } from 'ws';
-import {
-  Device,
-  DeviceCredential,
-  DeviceSession,
-  DeviceStatus,
-} from '../database/entities';
+import { Device, DeviceCredential, DeviceSession } from '../database/entities';
+import { resolveDeviceStatus } from '../devices/device-state-machine';
 import type {
   AuthenticatedDevice,
   DeviceAccessTokenPayload,
@@ -143,26 +139,14 @@ export class DeviceGatewayService implements OnModuleDestroy {
       { disconnectedAt: IsNull() },
       { disconnectedAt: now },
     );
-    await this.devices
-      .query(
-        `UPDATE devices d
-       SET status = CASE
-         WHEN EXISTS (SELECT 1 FROM device_credentials c WHERE c."deviceId" = d.id) THEN 'offline'::devices_status_enum
-         ELSE 'unprovisioned'::devices_status_enum
-       END
-       WHERE d."deletedAt" IS NULL`,
-      )
-      .catch(async () => {
-        const devices = await this.devices.find();
-        for (const device of devices) {
-          device.status = (await this.credentials.exists({
-            where: { deviceId: device.id },
-          }))
-            ? DeviceStatus.Offline
-            : DeviceStatus.Unprovisioned;
-          await this.devices.save(device);
-        }
+    const devices = await this.devices.find();
+    for (const device of devices) {
+      const hasCredential = await this.credentials.exists({
+        where: { deviceId: device.id },
       });
+      device.status = resolveDeviceStatus(hasCredential, false);
+      await this.devices.save(device);
+    }
   }
 
   async onModuleDestroy() {
@@ -246,7 +230,7 @@ export class DeviceGatewayService implements OnModuleDestroy {
     set.add(live);
     this.sessions.set(device.id, set);
     await this.devices.update(device.id, {
-      status: DeviceStatus.Online,
+      status: resolveDeviceStatus(true, true),
       lastSeenAt: now,
       ...(appVersion ? { appVersion: appVersion.slice(0, 40) } : {}),
     });
@@ -301,7 +285,7 @@ export class DeviceGatewayService implements OnModuleDestroy {
     if (now.getTime() - live.lastSeenWriteAt >= boundedInterval) {
       live.lastSeenWriteAt = now.getTime();
       await this.devices.update(live.device.id, {
-        status: DeviceStatus.Online,
+        status: resolveDeviceStatus(true, true),
         lastSeenAt: now,
         ...(message.appVersion
           ? { appVersion: message.appVersion.slice(0, 40) }

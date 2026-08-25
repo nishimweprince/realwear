@@ -20,6 +20,7 @@ vi.mock("../device-gateway/device-gateway-context", () => ({
     status: "idle",
     ring: null,
     respondToRing: vi.fn(),
+    ensureAccessToken: vi.fn().mockResolvedValue("token"),
     connect,
     disconnect,
   }),
@@ -54,6 +55,7 @@ function renderPage(token = "selector.secret") {
 }
 
 beforeEach(() => {
+  window.history.replaceState({}, "", "/");
   window.localStorage.clear();
   post.mockReset();
   connect.mockReset();
@@ -170,5 +172,158 @@ describe("DeviceSetupPage", () => {
     expect(
       await screen.findByText("This setup link cannot be used"),
     ).toBeInTheDocument();
+  });
+
+  it("removes the resolved token from the URL but still uses it to claim", async () => {
+    window.history.replaceState(
+      {},
+      "",
+      "/device-setup?campaign=pilot&t=selector.secret#ready",
+    );
+    post.mockImplementation((url: string) => {
+      if (url.endsWith("/resolve"))
+        return Promise.resolve({ data: invitation });
+      return Promise.resolve({
+        data: {
+          device: {
+            id: invitation.deviceId,
+            label: invitation.label,
+            internalId: invitation.internalId,
+            identifier: invitation.identifier,
+            organizationId: "org-1",
+          },
+          credential: "secret-credential",
+          accessToken: "access-token",
+          expiresAt: new Date(Date.now() + 900_000).toISOString(),
+        },
+      });
+    });
+
+    renderPage();
+    await screen.findByText("NORTHS-0042");
+    await waitFor(() => expect(window.location.search).toBe("?campaign=pilot"));
+    expect(window.location.hash).toBe("#ready");
+
+    await userEvent.click(
+      screen.getByRole("button", { name: /enroll this device/i }),
+    );
+    const claimCall = post.mock.calls.find(([url]) =>
+      String(url).endsWith("/claim"),
+    );
+    expect(claimCall?.[1]).toMatchObject({ token: "selector.secret" });
+  });
+
+  it("disables an expired invitation and never submits a claim", async () => {
+    post.mockResolvedValue({
+      data: {
+        ...invitation,
+        expiresAt: new Date(Date.now() - 1_000).toISOString(),
+      },
+    });
+
+    renderPage();
+
+    const button = await screen.findByRole("button", {
+      name: "Setup link expired",
+    });
+    expect(button).toBeDisabled();
+    await userEvent.click(button);
+    expect(
+      post.mock.calls.filter(([url]) => String(url).endsWith("/claim")),
+    ).toHaveLength(0);
+  });
+
+  it("checks camera and microphone on demand and releases every track", async () => {
+    const stopVideo = vi.fn();
+    const stopAudio = vi.fn();
+    vi.stubGlobal("navigator", {
+      userAgent: "test-browser",
+      languages: ["en-US"],
+      hardwareConcurrency: 4,
+      mediaDevices: {
+        enumerateDevices: vi.fn().mockResolvedValue([]),
+        getUserMedia: vi.fn().mockResolvedValue({
+          getTracks: () => [{ stop: stopVideo }, { stop: stopAudio }],
+        }),
+      },
+    });
+    post.mockImplementation((url: string) => {
+      if (url.endsWith("/resolve"))
+        return Promise.resolve({ data: invitation });
+      return Promise.resolve({
+        data: {
+          device: {
+            id: invitation.deviceId,
+            label: invitation.label,
+            internalId: invitation.internalId,
+            identifier: invitation.identifier,
+            organizationId: "org-1",
+          },
+          credential: "secret-credential",
+          accessToken: "access-token",
+          expiresAt: new Date(Date.now() + 900_000).toISOString(),
+        },
+      });
+    });
+
+    renderPage();
+    await userEvent.click(
+      await screen.findByRole("button", { name: /enroll this device/i }),
+    );
+    await userEvent.click(
+      await screen.findByRole("button", {
+        name: "Check camera & microphone",
+      }),
+    );
+
+    expect(
+      await screen.findByText("Camera and microphone are ready."),
+    ).toBeVisible();
+    expect(stopVideo).toHaveBeenCalledOnce();
+    expect(stopAudio).toHaveBeenCalledOnce();
+  });
+
+  it("reports denied media permission without losing enrollment", async () => {
+    vi.stubGlobal("navigator", {
+      userAgent: "test-browser",
+      languages: ["en-US"],
+      mediaDevices: {
+        enumerateDevices: vi.fn().mockResolvedValue([]),
+        getUserMedia: vi
+          .fn()
+          .mockRejectedValue(new DOMException("denied", "NotAllowedError")),
+      },
+    });
+    post.mockImplementation((url: string) => {
+      if (url.endsWith("/resolve"))
+        return Promise.resolve({ data: invitation });
+      return Promise.resolve({
+        data: {
+          device: {
+            id: invitation.deviceId,
+            label: invitation.label,
+            internalId: invitation.internalId,
+            identifier: invitation.identifier,
+            organizationId: "org-1",
+          },
+          credential: "secret-credential",
+          accessToken: "access-token",
+          expiresAt: new Date(Date.now() + 900_000).toISOString(),
+        },
+      });
+    });
+
+    renderPage();
+    await userEvent.click(
+      await screen.findByRole("button", { name: /enroll this device/i }),
+    );
+    await userEvent.click(
+      await screen.findByRole("button", {
+        name: "Check camera & microphone",
+      }),
+    );
+
+    expect(await screen.findByText(/permission was denied/i)).toBeVisible();
+    expect(window.localStorage.getItem("fieldline.device")).not.toBeNull();
   });
 });

@@ -27,7 +27,10 @@ describe('RealWear agenda contract', () => {
       'payload.optString("agenda", "Agenda not recorded")',
     );
     expect(source.indexOf('line(value.agenda, 34')).toBeLessThan(
-      source.indexOf('command("Say \\"Accept call\\"")'),
+      source.indexOf(
+        'commandsFor(value).forEach',
+        source.indexOf('is HeadsetScreen.Ring'),
+      ),
     );
   });
 

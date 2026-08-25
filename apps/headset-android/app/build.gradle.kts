@@ -3,6 +3,8 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
+val fieldlineWorkspace = providers.gradleProperty("fieldlineWorkspace").orElse("northstar")
+
 android {
     namespace = "com.fieldline.headset"
     compileSdk = 35
@@ -13,6 +15,7 @@ android {
         versionCode = 1
         versionName = "1.0.0"
         buildConfigField("String", "API_ORIGIN", "\"https://fieldline.example/api/v1\"")
+        buildConfigField("String", "WORKSPACE", "\"${fieldlineWorkspace.get()}\"")
     }
     buildFeatures { buildConfig = true }
     kotlinOptions { jvmTarget = "17" }

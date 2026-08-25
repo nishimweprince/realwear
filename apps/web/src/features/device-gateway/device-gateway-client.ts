@@ -3,6 +3,7 @@ import type {
   DeviceGatewayReadyMessage,
 } from "../../api/types";
 import type { DeviceGatewayStatus } from "../../stores/device-session-store";
+import { fullJitterDelay } from "../../lib/full-jitter";
 
 type WebSocketConstructor = new (url: string) => WebSocket;
 
@@ -18,6 +19,7 @@ export interface DeviceGatewayClientOptions {
   WebSocketImpl?: WebSocketConstructor;
   minReconnectDelayMs?: number;
   maxReconnectDelayMs?: number;
+  random?: () => number;
 }
 
 export class DeviceGatewayClient {
@@ -25,6 +27,7 @@ export class DeviceGatewayClient {
   private readonly WebSocketImpl: WebSocketConstructor;
   private readonly minReconnectDelayMs: number;
   private readonly maxReconnectDelayMs: number;
+  private readonly random: () => number;
   private socket: WebSocket | null = null;
   private heartbeatTimer: ReturnType<typeof setInterval> | null = null;
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
@@ -37,6 +40,7 @@ export class DeviceGatewayClient {
     this.WebSocketImpl = options.WebSocketImpl ?? WebSocket;
     this.minReconnectDelayMs = options.minReconnectDelayMs ?? 1_000;
     this.maxReconnectDelayMs = options.maxReconnectDelayMs ?? 30_000;
+    this.random = options.random ?? Math.random;
   }
 
   start(): void {
@@ -136,12 +140,13 @@ export class DeviceGatewayClient {
   private scheduleReconnect() {
     if (!this.running || this.reconnectTimer) return;
     this.options.handlers.onStatusChange?.("reconnecting");
-    const ceiling = Math.min(
+    const delay = fullJitterDelay(
+      this.attempt,
+      this.minReconnectDelayMs,
       this.maxReconnectDelayMs,
-      this.minReconnectDelayMs * 2 ** this.attempt,
+      this.random,
     );
     this.attempt += 1;
-    const delay = Math.floor(Math.random() * ceiling);
     this.reconnectTimer = setTimeout(() => {
       this.reconnectTimer = null;
       void this.connect("reconnecting");

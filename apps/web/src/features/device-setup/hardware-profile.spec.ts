@@ -88,6 +88,7 @@ describe("describeHardware", () => {
     expect(
       describeHardware({
         userAgent: null,
+        manufacturer: null,
         platform: null,
         platformVersion: null,
         model: null,

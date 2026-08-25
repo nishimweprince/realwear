@@ -1057,11 +1057,32 @@ describe('Consultation platform vertical slice (e2e)', () => {
         identifier: 'RW-E2E-001',
         code: issued.body.code,
         appVersion: '1.0.0-e2e',
+        hardwareProfile: {
+          manufacturer: 'RealWear',
+          model: 'Navigator 500',
+          platform: 'Android',
+          platformVersion: '13',
+          mobile: true,
+          screen: { width: 854, height: 480, pixelRatio: 1.5 },
+        },
       })
       .expect(201);
     expect(paired.body).toMatchObject({
       credential: expect.any(String),
       accessToken: expect.any(String),
+    });
+    await expect(
+      app
+        .get(DataSource)
+        .getRepository(Device)
+        .findOneByOrFail({ id: device.body.id }),
+    ).resolves.toMatchObject({
+      hardwareProfile: {
+        manufacturer: 'RealWear',
+        model: 'Navigator 500',
+        capturedFrom: 'headset',
+      },
+      hardwareProfileCapturedAt: expect.any(Date),
     });
     await request(app.getHttpServer())
       .post('/api/v1/device-auth/pair')
@@ -2199,6 +2220,7 @@ describe('Consultation platform vertical slice (e2e)', () => {
 
     const hardwareProfile = {
       userAgent: 'Mozilla/5.0 (Linux; Android 11) Chrome/120',
+      manufacturer: null,
       platform: 'Android',
       platformVersion: '11',
       model: 'RealWear Navigator 520',

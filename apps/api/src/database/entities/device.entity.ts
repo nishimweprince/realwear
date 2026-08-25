@@ -8,6 +8,7 @@ import { Organization } from './organization.entity';
 // field is best-effort: browsers vary in what they expose, so nulls are normal.
 export interface HardwareProfile {
   userAgent: string | null;
+  manufacturer: string | null;
   platform: string | null;
   platformVersion: string | null;
   model: string | null;
@@ -23,7 +24,7 @@ export interface HardwareProfile {
     audioInputs: number;
     audioOutputs: number;
   } | null;
-  capturedFrom: 'browser';
+  capturedFrom: 'browser' | 'headset';
 }
 
 @Entity('devices')

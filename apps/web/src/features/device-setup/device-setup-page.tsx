@@ -1,6 +1,6 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { CheckCircle2, Cpu, ShieldCheck, X } from "lucide-react";
+import { Camera, CheckCircle2, Cpu, ShieldCheck, X } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { FormProvider, useForm } from "react-hook-form";
 import { useSearchParams } from "react-router-dom";
@@ -44,7 +44,7 @@ export function DeviceSetupPage() {
   const gateway = useDeviceGateway();
   const activeCallId = useDeviceSessionStore((state) => state.activeCallId);
   const [params] = useSearchParams();
-  const token = params.get("t") ?? "";
+  const [token] = useState(() => params.get("t") ?? "");
   const [profile, setProfile] = useState<CollectedHardwareProfile | null>(null);
   const [enrolled, setEnrolled] = useState<StoredDeviceCredential | null>(() =>
     readDeviceCredential(),
@@ -54,11 +54,8 @@ export function DeviceSetupPage() {
     void collectHardwareProfile().then(setProfile);
   }, []);
 
-  // If the device access token could not be minted right after claiming (a
-  // real possibility on the field networks this app targets), the gateway
-  // provider silently wipes the stored credential. Without this, the UI would
-  // keep showing "This device is enrolled" indefinitely even though nothing
-  // is actually connected.
+  // A definitive credential rejection is reflected through localStorage by the
+  // gateway provider. Transient failures keep the record and remain retryable.
   const skippedInitialStatus = useRef(false);
   useEffect(() => {
     if (!skippedInitialStatus.current) {
@@ -83,6 +80,17 @@ export function DeviceSetupPage() {
       return response.data;
     },
   });
+
+  useEffect(() => {
+    if (!token || !invitation.isSuccess) return;
+    const url = new URL(window.location.href);
+    url.searchParams.delete("t");
+    window.history.replaceState(
+      window.history.state,
+      "",
+      `${url.pathname}${url.search}${url.hash}`,
+    );
+  }, [invitation.isSuccess, token]);
 
   const claim = useMutation({
     mutationFn: async (values: SetupForm) => {
@@ -289,7 +297,9 @@ function ReviewPanel({
       <FormProvider {...methods}>
         <form
           className="mt-5 space-y-4"
-          onSubmit={methods.handleSubmit(onSubmit)}
+          onSubmit={methods.handleSubmit((values) => {
+            if (remaining > 0) onSubmit(values);
+          })}
         >
           <TextField<SetupForm>
             name="label"
@@ -302,8 +312,16 @@ function ReviewPanel({
             description="Leave as-is unless your organization uses its own asset tags."
           />
           <FormError message={error} />
-          <Button type="submit" className="w-full" disabled={pending}>
-            {pending ? "Enrolling…" : "Enroll this device"}
+          <Button
+            type="submit"
+            className="w-full"
+            disabled={pending || remaining <= 0}
+          >
+            {remaining <= 0
+              ? "Setup link expired"
+              : pending
+                ? "Enrolling…"
+                : "Enroll this device"}
             <ShieldCheck size={17} />
           </Button>
         </form>
@@ -328,12 +346,52 @@ function EnrolledPanel({
   record: StoredDeviceCredential;
   onForget: () => void;
 }) {
+  const [readiness, setReadiness] = useState<
+    | { state: "idle" }
+    | { state: "checking" }
+    | { state: "passed"; message: string }
+    | { state: "failed"; message: string }
+  >({ state: "idle" });
   const activeCallId = useDeviceSessionStore((state) => state.activeCallId);
   const activeCallMode = useDeviceSessionStore((state) => state.activeCallMode);
   const callEndNotice = useDeviceSessionStore((state) => state.callEndNotice);
   const dismissCallEndNotice = useDeviceSessionStore(
     (state) => state.dismissCallEndNotice,
   );
+
+  const checkReadiness = async () => {
+    setReadiness({ state: "checking" });
+    let stream: MediaStream | null = null;
+    try {
+      if (!navigator.mediaDevices?.getUserMedia) {
+        throw new DOMException(
+          "Media devices are unavailable",
+          "NotFoundError",
+        );
+      }
+      stream = await navigator.mediaDevices.getUserMedia({
+        audio: true,
+        video: true,
+      });
+      setReadiness({
+        state: "passed",
+        message: "Camera and microphone are ready.",
+      });
+    } catch (error) {
+      const name = error instanceof DOMException ? error.name : "";
+      setReadiness({
+        state: "failed",
+        message:
+          name === "NotAllowedError" || name === "SecurityError"
+            ? "Camera or microphone permission was denied. Allow access, then try again."
+            : name === "NotFoundError" || name === "DevicesNotFoundError"
+              ? "A camera or microphone could not be found on this device."
+              : "Camera and microphone could not be checked. Try again.",
+      });
+    } finally {
+      stream?.getTracks().forEach((track) => track.stop());
+    }
+  };
 
   if (activeCallId && activeCallMode) {
     return <DeviceCallRoom callId={activeCallId} mode={activeCallMode} />;
@@ -382,6 +440,34 @@ function EnrolledPanel({
         </p>
       </div>
       <DeviceRingBanner />
+      <div className="mt-5 rounded-lg border border-[#d7e1e8] p-4 text-left">
+        <p className="equipment-label text-[#667987]">Call readiness</p>
+        <p className="mt-2 text-[12px] leading-5 text-[#667987]">
+          Check this browser before a demonstration. Permission is requested
+          only when you choose to run the check.
+        </p>
+        <Button
+          variant="quiet"
+          className="mt-3"
+          disabled={readiness.state === "checking"}
+          onClick={() => void checkReadiness()}
+        >
+          <Camera size={16} />
+          {readiness.state === "checking"
+            ? "Checking…"
+            : "Check camera & microphone"}
+        </Button>
+        {readiness.state !== "idle" && readiness.state !== "checking" && (
+          <p
+            className={`mt-3 text-[12px] ${
+              readiness.state === "passed" ? "text-[#356b51]" : "text-[#874343]"
+            }`}
+            role="status"
+          >
+            {readiness.message}
+          </p>
+        )}
+      </div>
       <Button variant="quiet" className="mt-5" onClick={onForget}>
         Forget this device
       </Button>

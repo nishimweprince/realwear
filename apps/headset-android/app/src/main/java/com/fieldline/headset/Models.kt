@@ -4,6 +4,8 @@ import org.json.JSONObject
 
 enum class ControlAction { ZOOM, TORCH, CAPTURE }
 
+enum class GatewayConnectionState { CONNECTING, CONNECTED, RECONNECTING, REVOKED }
+
 data class QuickAgenda(val command: String, val agenda: String)
 
 data class ControlFrame(
@@ -77,5 +79,9 @@ sealed interface HeadsetScreen {
         val custody: String,
         val confirmation: String = "Camera under wearer control",
     ) : HeadsetScreen
-    data class Message(val title: String, val detail: String, val nextCommand: String) : HeadsetScreen
+    data class Message(
+        val title: String,
+        val detail: String,
+        val commands: List<String>,
+    ) : HeadsetScreen
 }

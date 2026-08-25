@@ -8,6 +8,7 @@ export interface DeviceGatewayContextValue {
   status: DeviceGatewayStatus;
   ring: DeviceRing | null;
   respondToRing: (response: "accept" | "decline") => Promise<void>;
+  ensureAccessToken: () => Promise<string>;
   connect: () => void;
   disconnect: () => void;
 }

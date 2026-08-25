@@ -26,8 +26,8 @@ import {
   Device,
   DeviceCredential,
   DeviceSession,
-  DeviceStatus,
 } from '../database/entities';
+import { resolveDeviceStatus } from '../devices/device-state-machine';
 import { CallsService } from '../calls/calls.service';
 import { ControlGrantsService } from '../calls/control-grants.service';
 import { MEDIA_PROVIDER, type MediaProvider } from '../media/media-provider';
@@ -123,7 +123,7 @@ export class JobsService {
           new Date(0),
         );
       await this.devices.update(deviceId, {
-        status: provisioned ? DeviceStatus.Offline : DeviceStatus.Unprovisioned,
+        status: resolveDeviceStatus(provisioned, false),
         lastSeenAt,
       });
       devicesMarkedOffline += 1;

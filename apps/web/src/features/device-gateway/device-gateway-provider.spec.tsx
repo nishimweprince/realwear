@@ -69,6 +69,8 @@ function Probe() {
       <button onClick={() => void gateway.respondToRing("accept")}>
         Accept
       </button>
+      <button onClick={gateway.connect}>Connect</button>
+      <button onClick={gateway.disconnect}>Disconnect</button>
     </div>
   );
 }
@@ -88,6 +90,7 @@ beforeEach(() => {
   useDeviceSessionStore.getState().reset();
   FakeWebSocket.instances = [];
   post.mockReset();
+  vi.spyOn(Math, "random").mockReturnValue(0.5);
   post.mockImplementation((url: string) => {
     if (url === "/device-auth/token") {
       const mintCount = post.mock.calls.filter(
@@ -96,7 +99,7 @@ beforeEach(() => {
       return Promise.resolve({
         data: {
           accessToken: `device-token-${mintCount}`,
-          expiresAt: new Date(Date.now() + 100_000).toISOString(),
+          expiresAt: new Date(Date.now() + 900_000).toISOString(),
         },
       });
     }
@@ -106,6 +109,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.useRealTimers();
+  vi.restoreAllMocks();
   act(() => useDeviceSessionStore.getState().reset());
 });
 
@@ -173,14 +177,17 @@ describe("DeviceGatewayProvider", () => {
     );
   });
 
-  it("clears an invalid stored credential so enrollment can recover", async () => {
+  it("clears a stored credential only when token exchange returns 401", async () => {
     writeDeviceCredential({
       deviceId: "33333333-3333-4333-8333-333333333333",
       credential: "revoked-credential",
       internalId: "NORTHS-0042",
       label: "Bay 3",
     });
-    post.mockRejectedValueOnce(new Error("Credential revoked"));
+    post.mockRejectedValueOnce({
+      isAxiosError: true,
+      response: { status: 401 },
+    });
 
     renderProvider();
 
@@ -190,6 +197,71 @@ describe("DeviceGatewayProvider", () => {
     );
     expect(screen.getByTestId("status")).toHaveTextContent("idle");
     expect(FakeWebSocket.instances).toHaveLength(0);
+  });
+
+  it("clears a stored credential when token exchange returns 403", async () => {
+    writeDeviceCredential({
+      deviceId: "33333333-3333-4333-8333-333333333333",
+      credential: "forbidden-credential",
+      internalId: "NORTHS-0042",
+      label: "Bay 3",
+    });
+    post.mockRejectedValueOnce({
+      isAxiosError: true,
+      response: { status: 403 },
+    });
+
+    renderProvider();
+
+    await waitFor(() => expect(post).toHaveBeenCalledOnce());
+    await waitFor(() =>
+      expect(window.localStorage.getItem("fieldline.device")).toBeNull(),
+    );
+    expect(screen.getByTestId("status")).toHaveTextContent("idle");
+  });
+
+  it("keeps the credential and retries after a network failure", async () => {
+    writeDeviceCredential({
+      deviceId: "33333333-3333-4333-8333-333333333333",
+      credential: "credential",
+      internalId: "NORTHS-0042",
+      label: "Bay 3",
+    });
+    post.mockRejectedValueOnce(new Error("offline"));
+
+    renderProvider();
+
+    await waitFor(() => expect(post).toHaveBeenCalledOnce());
+    expect(window.localStorage.getItem("fieldline.device")).not.toBeNull();
+    expect(screen.getByTestId("status")).toHaveTextContent("reconnecting");
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1_000);
+    });
+    await waitFor(() => expect(FakeWebSocket.instances).toHaveLength(1));
+    expect(FakeWebSocket.instances[0].url).toContain("device-token-2");
+  });
+
+  it("keeps the credential and retries after a 5xx token response", async () => {
+    writeDeviceCredential({
+      deviceId: "33333333-3333-4333-8333-333333333333",
+      credential: "credential",
+      internalId: "NORTHS-0042",
+      label: "Bay 3",
+    });
+    post.mockRejectedValueOnce({
+      isAxiosError: true,
+      response: { status: 503 },
+    });
+
+    renderProvider();
+
+    await waitFor(() => expect(post).toHaveBeenCalledOnce());
+    expect(window.localStorage.getItem("fieldline.device")).not.toBeNull();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1_000);
+    });
+    await waitFor(() => expect(FakeWebSocket.instances).toHaveLength(1));
   });
 
   it("dismisses only the matching active call and ring when the host ends it", async () => {
@@ -265,12 +337,76 @@ describe("DeviceGatewayProvider", () => {
     expect(FakeWebSocket.instances[0].url).toContain("device-token-1");
 
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(80_000);
+      await vi.advanceTimersByTimeAsync(720_000);
     });
     await waitFor(() => expect(FakeWebSocket.instances).toHaveLength(2));
     expect(FakeWebSocket.instances[1].url).toContain("device-token-2");
     expect(
       post.mock.calls.filter(([url]) => url === "/device-auth/token"),
     ).toHaveLength(2);
+  });
+
+  it("refreshes a near-expiry token before reconnecting the gateway", async () => {
+    writeDeviceCredential({
+      deviceId: "33333333-3333-4333-8333-333333333333",
+      credential: "credential",
+      internalId: null,
+      label: "Bay 3",
+    });
+    renderProvider();
+    await waitFor(() => expect(FakeWebSocket.instances).toHaveLength(1));
+    act(() => {
+      useDeviceSessionStore
+        .getState()
+        .setAccessToken(
+          "stale-token",
+          new Date(Date.now() + 10_000).toISOString(),
+        );
+      FakeWebSocket.instances[0].close(1006);
+    });
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1_000);
+    });
+    await waitFor(() => expect(FakeWebSocket.instances).toHaveLength(2));
+    expect(FakeWebSocket.instances[1].url).toContain("device-token-2");
+  });
+
+  it("ignores a rejected token exchange from a superseded lifecycle", async () => {
+    let rejectOld!: (error: unknown) => void;
+    post.mockImplementationOnce(
+      () =>
+        new Promise((_resolve, reject) => {
+          rejectOld = reject;
+        }),
+    );
+    writeDeviceCredential({
+      deviceId: "33333333-3333-4333-8333-333333333333",
+      credential: "old-credential",
+      internalId: null,
+      label: "Old device",
+    });
+    renderProvider();
+    await waitFor(() => expect(post).toHaveBeenCalledOnce());
+
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    await user.click(screen.getByRole("button", { name: "Disconnect" }));
+    writeDeviceCredential({
+      deviceId: "44444444-4444-4444-8444-444444444444",
+      credential: "new-credential",
+      internalId: null,
+      label: "New device",
+    });
+    await user.click(screen.getByRole("button", { name: "Connect" }));
+    await waitFor(() => expect(FakeWebSocket.instances).toHaveLength(1));
+
+    await act(async () => {
+      rejectOld({ isAxiosError: true, response: { status: 401 } });
+      await Promise.resolve();
+    });
+    expect(
+      JSON.parse(window.localStorage.getItem("fieldline.device") ?? "{}"),
+    ).toMatchObject({ credential: "new-credential" });
+    expect(FakeWebSocket.instances).toHaveLength(1);
   });
 });
