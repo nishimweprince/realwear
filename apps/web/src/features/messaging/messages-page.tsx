@@ -22,6 +22,7 @@ import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { formatDistanceToNowStrict } from "date-fns";
 import { api, apiErrorMessage } from "../../api/client";
 import { PageHeader } from "../../components/layout/page-header";
+import { Badge } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
 import {
   Dialog,
@@ -556,7 +557,7 @@ function NewConversationDialog({
       </DialogTrigger>
       <DialogContent
         title="Open a workspace signal"
-        description="Choose active people. Contact groups prefill a fixed participant list."
+        description="Choose people. Invited teammates haven't signed in yet — the conversation will be waiting for them once they do. Contact groups prefill a fixed participant list."
       >
         <div className="space-y-5 p-5">
           <div
@@ -621,7 +622,7 @@ function NewConversationDialog({
             </div>
           ) : null}
           <div>
-            <p className="equipment-label text-[#667987]">Active people</p>
+            <p className="equipment-label text-[#667987]">People</p>
             <div className="mt-2 max-h-64 overflow-y-auto rounded-md border border-[#d7e1e8]">
               {directory.isPending ? (
                 <ListState icon={LoaderCircle} label="Loading people" spin />
@@ -653,8 +654,13 @@ function NewConversationDialog({
                         small
                       />
                       <span className="min-w-0">
-                        <span className="block truncate text-[13px] font-medium">
-                          {person.firstName} {person.lastName}
+                        <span className="flex items-center gap-2">
+                          <span className="block truncate text-[13px] font-medium">
+                            {person.firstName} {person.lastName}
+                          </span>
+                          {person.status === "invited" && (
+                            <Badge>Invited</Badge>
+                          )}
                         </span>
                         <span className="block truncate text-[11px] text-[#667987]">
                           {person.contactDisplayName
@@ -666,7 +672,7 @@ function NewConversationDialog({
                   );
                 })
               ) : (
-                <ListState icon={Users} label="No other active people" />
+                <ListState icon={Users} label="No other people" />
               )}
             </div>
           </div>

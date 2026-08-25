@@ -27,6 +27,11 @@ import { MessagingGatewayService } from './messaging-gateway.service';
 
 type CursorValue = { at: string; id: string };
 
+// Invited workspace members haven't signed in yet, but they can still be
+// messaged — the conversation and messages are waiting for them once they
+// activate their account. Disabled members remain ineligible.
+const MESSAGEABLE_STATUSES = [UserStatus.Active, UserStatus.Invited];
+
 @Injectable()
 export class MessagingService {
   constructor(
@@ -58,13 +63,16 @@ export class MessagingService {
           'user."firstName" AS "firstName"',
           'user."lastName" AS "lastName"',
           'user.email AS email',
+          'user.status AS status',
           'contact.id AS "contactId"',
           'contact."displayName" AS "contactDisplayName"',
         ])
         .where('user."organizationId" = :organizationId', {
           organizationId: user.organizationId,
         })
-        .andWhere('user.status = :status', { status: UserStatus.Active })
+        .andWhere('user.status IN (:...statuses)', {
+          statuses: MESSAGEABLE_STATUSES,
+        })
         .andWhere('user."deletedAt" IS NULL')
         .orderBy('user."firstName"', 'ASC')
         .addOrderBy('user."lastName"', 'ASC')
@@ -73,6 +81,7 @@ export class MessagingService {
           firstName: string;
           lastName: string;
           email: string;
+          status: UserStatus;
           contactId: string | null;
           contactDisplayName: string | null;
         }>(),
@@ -93,7 +102,8 @@ export class MessagingService {
         participantUserIds: group.members
           .filter(
             (contact) =>
-              contact.linkedUser?.status === UserStatus.Active &&
+              contact.linkedUser &&
+              MESSAGEABLE_STATUSES.includes(contact.linkedUser.status) &&
               contact.linkedUserId !== user.id,
           )
           .map((contact) => contact.linkedUserId!),
@@ -119,7 +129,10 @@ export class MessagingService {
       }
       for (const group of groups) {
         for (const contact of group.members) {
-          if (contact.linkedUser?.status === UserStatus.Active) {
+          if (
+            contact.linkedUser &&
+            MESSAGEABLE_STATUSES.includes(contact.linkedUser.status)
+          ) {
             participantIds.add(contact.linkedUserId!);
           }
         }
@@ -129,12 +142,12 @@ export class MessagingService {
       where: {
         id: In([...participantIds]),
         organizationId: user.organizationId,
-        status: UserStatus.Active,
+        status: In(MESSAGEABLE_STATUSES),
       },
     });
     if (people.length !== participantIds.size) {
       throw new NotFoundException(
-        'One or more participants are not active workspace users',
+        'One or more participants are not eligible workspace users',
       );
     }
     if (input.type === ConversationType.Direct && people.length !== 2) {

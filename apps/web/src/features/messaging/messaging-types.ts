@@ -45,6 +45,7 @@ export interface MessagingDirectory {
     firstName: string;
     lastName: string;
     email: string;
+    status: "active" | "invited";
     contactId: string | null;
     contactDisplayName: string | null;
     isCurrentUser: boolean;
