@@ -1,6 +1,6 @@
 # FIELDLINE Virtual Consultation Platform — Phase 5 Messaging and Operational Insight
 
-Phase 5 adds persistent tenant messaging and role-aware operational dashboards while preserving the working tenant, consultation, asset, RealWear, and platform-administration workflows. Workspace users now have direct/group conversations with realtime presence, typing, receipts, and reconnect recovery. Tenant dashboards expose permission-filtered operational signals; the platform dashboard receives aggregate adoption and workload only.
+Phase 5 adds persistent tenant messaging and role-aware operational dashboards while preserving the working tenant, consultation, asset, RealWear, and platform-administration workflows. Workspace users now have direct/group conversations with WebSocket-primary live sends, realtime presence, typing, receipts, a session-only reconnect queue, and REST history reconciliation. Tenant dashboards expose permission-filtered operational signals; the platform dashboard receives aggregate adoption and workload only.
 
 Phase 5 is defined by [docs/phase-5-architecture.md](./docs/phase-5-architecture.md), [docs/phase-5-design-note.md](./docs/phase-5-design-note.md), and [docs/phase-5-implementation-handoff.md](./docs/phase-5-implementation-handoff.md). Earlier runtime and identity decisions remain documented under `docs/`.
 

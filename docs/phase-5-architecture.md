@@ -44,7 +44,9 @@ Server events are JSON:
 - `conversation.created`: conversation snapshot for its fixed participants;
 - `gateway.error`: bounded protocol code, never an exception or tenant content.
 
-Client frames are `heartbeat`, `typing.started`, and `typing.stopped`. Frames are size-limited; typing is rate-limited and requires current conversation membership. Heartbeats refresh session presence. A missed event is not a data-loss condition: reconnect creates a fresh ticket, then React Query invalidates and reconciles from REST history using `clientMessageId`.
+Client frames are `heartbeat`, `typing.started`, `typing.stopped`, and `message.send`. A message frame carries `conversationId`, the caller-generated `clientMessageId`, and the body. The gateway re-loads the current user, tenant, `message.send` permission, and membership before committing through the same transport-independent command used by REST. A new commit broadcasts `message.created` to every participant, including the sender as its canonical acknowledgement; an idempotent retry acknowledges only the sender. A rejected command returns a correlated `message.rejected` with a bounded code and retryability flag.
+
+Frames are size-limited; typing and message commands have separate rate limits. Heartbeats refresh session presence. The browser applies normal live events directly to its query cache instead of refetching history for every message. It loads a thread from REST on first open and reconciles messaging queries on every authenticated socket session, including the first connection after login, because a missed event while offline is not a data-loss condition. Messaging caches are removed when the signed-in tenant user changes. The WebSocket outbox is session-only: unacknowledged sends return to the queue on disconnect and reuse their `clientMessageId`, but message bodies are not persisted in browser storage.
 
 Redis provides cross-instance pub/sub and per-user sorted-set presence when `REDIS_URL` is configured. Without Redis, one API process uses deterministic in-memory dispatch for local development and tests. Production requires Redis plus sticky-independent websocket routing: any API instance may accept any connection because committed events fan out through `fieldline:messaging-events`. Before adding an API replica, run a two-instance smoke in the target environment: connect one user to each instance, verify bidirectional message/typing/presence, kill one instance, reconnect, and recover the missed message from REST.
 
@@ -69,7 +71,7 @@ Charts are lazy-loaded below the operational pulse. Each has a programmatic name
 ## Failure and recovery
 
 - A failed optimistic send remains visible with **Retry** and reuses the same `clientMessageId`.
-- A websocket outage reports degraded state while REST history and sending remain authoritative.
+- A websocket outage queues new sends in memory. The browser flushes them in order after `connection.ready`; it does not fall back to REST for live sending.
 - An invalid/used ticket is rejected with HTTP 401 before upgrade; the client requests another ticket with bounded exponential backoff.
 - Empty date ranges render a defined empty chart state and exact zero instruments.
 - Dashboard query failure keeps the existing shell and offers an explicit retry.

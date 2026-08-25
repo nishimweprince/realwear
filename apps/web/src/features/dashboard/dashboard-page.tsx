@@ -14,11 +14,23 @@ import {
 import { lazy, Suspense, useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../../api/client";
+import { SelectControl } from "../../components/form/fields";
 import { PageHeader } from "../../components/layout/page-header";
 import { ErrorState, LoadingState } from "../../components/state/state-panel";
-import { controlClass } from "../../components/ui/control";
 import { cn, formatDate } from "../../lib/utils";
 import type { DashboardSummary } from "./dashboard-types";
+
+const rangeOptions = [
+  { value: "7d", label: "Last 7 days" },
+  { value: "30d", label: "Last 30 days" },
+  { value: "90d", label: "Last 90 days" },
+] as const;
+
+type DashboardRange = (typeof rangeOptions)[number]["value"];
+
+function isDashboardRange(value: string): value is DashboardRange {
+  return rangeOptions.some((option) => option.value === value);
+}
 
 const ActivityChart = lazy(() =>
   import("../../components/charts/activity-chart").then((module) => ({
@@ -32,7 +44,7 @@ const HorizontalBarChart = lazy(() =>
 );
 
 export function DashboardPage() {
-  const [range, setRange] = useState<"7d" | "30d" | "90d">("30d");
+  const [range, setRange] = useState<DashboardRange>("30d");
   const summary = useQuery({
     queryKey: ["dashboard", "summary", range],
     queryFn: async () =>
@@ -52,21 +64,17 @@ export function DashboardPage() {
         title="Operational overview"
         description="A current signal of consultation flow, field availability, and work that needs attention."
         actions={
-          <label className="flex items-center gap-2 text-[11px] text-[#667987]">
-            Range
-            <select
-              value={range}
-              onChange={(event) =>
-                setRange(event.target.value as "7d" | "30d" | "90d")
-              }
-              className={cn(controlClass, "h-9 w-36 bg-white")}
-              aria-label="Dashboard date range"
-            >
-              <option value="7d">Last 7 days</option>
-              <option value="30d">Last 30 days</option>
-              <option value="90d">Last 90 days</option>
-            </select>
-          </label>
+          <SelectControl
+            id="dashboard-range"
+            label="Range"
+            ariaLabel="Dashboard date range"
+            value={range}
+            onValueChange={(value) => {
+              if (isDashboardRange(value)) setRange(value);
+            }}
+            options={[...rangeOptions]}
+            className="w-36"
+          />
         }
       />
       {summary.isPending ? (

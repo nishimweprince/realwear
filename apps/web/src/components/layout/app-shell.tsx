@@ -287,9 +287,15 @@ export function AppShell() {
   const { user } = useAuth();
   const { pathname } = useLocation();
   const inLiveConsultation = /^\/calls\/[^/]+\/live$/.test(pathname);
+  const inMessages = pathname === "/messages";
   const [mobileNavigationOpen, setMobileNavigationOpen] = useState(false);
   return (
-    <div className="min-h-screen bg-[#f6f9fb]">
+    <div
+      className={cn(
+        "bg-[#f6f9fb]",
+        inMessages ? "h-dvh overflow-hidden" : "min-h-screen",
+      )}
+    >
       <aside className="fixed inset-y-0 left-0 z-30 hidden w-[248px] lg:block">
         <SidebarContent />
       </aside>
@@ -323,7 +329,14 @@ export function AppShell() {
           </Dialog.Portal>
         </Dialog.Root>
       </header>
-      <main className="min-h-screen lg:pl-[248px]">
+      <main
+        className={cn(
+          "lg:pl-[248px]",
+          inMessages
+            ? "h-[calc(100dvh-3.5rem)] min-h-0 overflow-hidden lg:h-dvh"
+            : "min-h-screen",
+        )}
+      >
         <div className="hidden h-11 items-center justify-between border-b border-[#d7e1e8] bg-white px-7 lg:flex">
           <span className="equipment-label text-[#667987]">
             Secure field consultation workspace
@@ -333,9 +346,22 @@ export function AppShell() {
             Signed in to {user?.organizationName}
           </span>
         </div>
-        <div className="mx-auto w-full max-w-[1480px] px-4 py-5 sm:px-6 sm:py-7 lg:px-8">
+        <div
+          className={cn(
+            "mx-auto w-full max-w-[1480px] px-4 sm:px-6 lg:px-8",
+            inMessages
+              ? "flex h-full min-h-0 flex-col overflow-hidden py-3 sm:py-4 lg:h-[calc(100dvh-2.75rem)]"
+              : "py-5 sm:py-7",
+          )}
+        >
           {!inLiveConsultation && <InvitationCenter />}
-          <Outlet />
+          {inMessages ? (
+            <div className="min-h-0 flex-1">
+              <Outlet />
+            </div>
+          ) : (
+            <Outlet />
+          )}
         </div>
       </main>
       <ActiveConsultationDock />

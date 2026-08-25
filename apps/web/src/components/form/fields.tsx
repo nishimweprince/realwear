@@ -127,6 +127,54 @@ export function TextareaField<T extends FieldValues>({
   );
 }
 
+export function SelectControl({
+  id,
+  label,
+  description,
+  options,
+  className,
+  value,
+  onValueChange,
+  invalid,
+  error,
+  disabled,
+  ariaLabel,
+}: {
+  id?: string;
+  label: string;
+  description?: string;
+  options: SelectOption[];
+  className?: string;
+  value: string;
+  onValueChange: (value: string) => void;
+  invalid?: boolean;
+  error?: string;
+  disabled?: boolean;
+  ariaLabel?: string;
+}) {
+  const message = error ?? description;
+  return (
+    <div className={className}>
+      <Label.Root htmlFor={id} className={labelClass}>
+        {label}
+      </Label.Root>
+      <Select
+        id={id}
+        value={value}
+        onValueChange={onValueChange}
+        options={options}
+        invalid={invalid || Boolean(error)}
+        disabled={disabled}
+        ariaLabel={ariaLabel}
+        className="mt-1.5"
+      />
+      {message && (
+        <p className={cn(helpClass, error && "text-[#974444]")}>{message}</p>
+      )}
+    </div>
+  );
+}
+
 export function SelectField<T extends FieldValues>({
   name,
   label,
@@ -142,30 +190,23 @@ export function SelectField<T extends FieldValues>({
   } = useFormContext<T>();
   const error = errors[name]?.message;
   return (
-    <div className={className}>
-      <Label.Root htmlFor={name} className={labelClass}>
-        {label}
-      </Label.Root>
-      <Controller
-        name={name}
-        control={control}
-        render={({ field }) => (
-          <Select
-            id={name}
-            value={String(field.value ?? "")}
-            onValueChange={field.onChange}
-            options={options}
-            invalid={Boolean(error)}
-            className="mt-1.5"
-          />
-        )}
-      />
-      {(description || error) && (
-        <p className={cn(helpClass, error && "text-[#974444]")}>
-          {String(error ?? description)}
-        </p>
+    <Controller
+      name={name}
+      control={control}
+      render={({ field }) => (
+        <SelectControl
+          id={name}
+          label={label}
+          description={description}
+          options={options}
+          className={className}
+          value={String(field.value ?? "")}
+          onValueChange={field.onChange}
+          invalid={Boolean(error)}
+          error={error ? String(error) : undefined}
+        />
       )}
-    </div>
+    />
   );
 }
 

@@ -11,6 +11,7 @@ import {
   UserStatus,
 } from '../database/entities';
 import type { MessagingGatewayService } from './messaging-gateway.service';
+import type { MessageCommandService } from './message-command.service';
 import { MessagingService } from './messaging.service';
 
 function chainableCountBuilder(count: number) {
@@ -90,6 +91,7 @@ function buildHarness(people: Array<{ id: string; status: UserStatus }>) {
   const gateway = {
     publishConversationEvent,
   } as unknown as MessagingGatewayService;
+  const messageCommands = {} as unknown as MessageCommandService;
 
   const service = new MessagingService(
     conversations,
@@ -98,6 +100,7 @@ function buildHarness(people: Array<{ id: string; status: UserStatus }>) {
     users,
     contactGroups,
     dataSource,
+    messageCommands,
     gateway,
   );
   return { service, currentUser, publishConversationEvent };

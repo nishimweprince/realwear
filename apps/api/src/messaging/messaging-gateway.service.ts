@@ -1,4 +1,11 @@
-import { Injectable, Logger, type OnModuleDestroy } from '@nestjs/common';
+import {
+  BadRequestException,
+  ForbiddenException,
+  Injectable,
+  Logger,
+  NotFoundException,
+  type OnModuleDestroy,
+} from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
@@ -14,6 +21,7 @@ import {
   User,
   UserStatus,
 } from '../database/entities';
+import { MessageCommandService } from './message-command.service';
 
 interface MessagingGatewayEvent {
   type: string;
@@ -35,6 +43,7 @@ type LiveSocket = {
 export class MessagingGatewayService implements OnModuleDestroy {
   private readonly logger = new Logger(MessagingGatewayService.name);
   private readonly sessions = new Map<string, Set<LiveSocket>>();
+  private readonly messageEventsByUser = new Map<string, number[]>();
   private server?: WebSocketServer;
   private publisher?: RedisClientType;
   private subscriber?: RedisClientType;
@@ -50,6 +59,7 @@ export class MessagingGatewayService implements OnModuleDestroy {
     @InjectRepository(ConversationParticipant)
     private readonly participants: Repository<ConversationParticipant>,
     private readonly config: ConfigService,
+    private readonly messageCommands: MessageCommandService,
   ) {}
 
   attach(httpServer: Server) {
@@ -239,7 +249,7 @@ export class MessagingGatewayService implements OnModuleDestroy {
         : Array.isArray(raw)
           ? Buffer.concat(raw).toString('utf8')
           : Buffer.from(raw).toString('utf8');
-      if (Buffer.byteLength(text, 'utf8') > 8192) {
+      if (Buffer.byteLength(text, 'utf8') > 24_576) {
         socket.close(1009, 'message_too_large');
         return;
       }
@@ -250,7 +260,12 @@ export class MessagingGatewayService implements OnModuleDestroy {
   }
 
   private async message(live: LiveSocket, raw: string) {
-    let message: { type?: string; conversationId?: string };
+    let message: {
+      type?: string;
+      conversationId?: string;
+      clientMessageId?: string;
+      body?: unknown;
+    };
     try {
       message = JSON.parse(raw) as typeof message;
     } catch {
@@ -266,6 +281,10 @@ export class MessagingGatewayService implements OnModuleDestroy {
           serverTime: new Date().toISOString(),
         }),
       );
+      return;
+    }
+    if (message.type === 'message.send') {
+      await this.sendMessage(live, message);
       return;
     }
     if (
@@ -304,6 +323,68 @@ export class MessagingGatewayService implements OnModuleDestroy {
       message.type!,
       { conversationId: message.conversationId, userId: live.user.id },
     );
+  }
+
+  private async sendMessage(
+    live: LiveSocket,
+    message: {
+      conversationId?: string;
+      clientMessageId?: string;
+      body?: unknown;
+    },
+  ) {
+    const clientMessageId = message.clientMessageId ?? '';
+    const now = Date.now();
+    const messageEvents = (
+      this.messageEventsByUser.get(live.user.id) ?? []
+    ).filter((at) => now - at < 60_000);
+    if (messageEvents.length >= 120) {
+      this.sendMessageRejection(live, clientMessageId, 'rate_limited', true);
+      return;
+    }
+    messageEvents.push(now);
+    this.messageEventsByUser.set(live.user.id, messageEvents);
+    try {
+      const result = await this.messageCommands.send(
+        live.user,
+        message.conversationId ?? '',
+        {
+          clientMessageId,
+          body: message.body as string,
+        },
+      );
+      await this.publishConversationEvent(
+        live.user.organizationId,
+        result.recipientUserIds,
+        'message.created',
+        {
+          conversationId: result.message.conversationId,
+          message: result.message,
+        },
+      );
+    } catch (error) {
+      if (error instanceof BadRequestException) {
+        this.sendMessageRejection(live, clientMessageId, 'invalid_message');
+      } else if (error instanceof ForbiddenException) {
+        this.sendMessageRejection(live, clientMessageId, 'send_forbidden');
+      } else if (error instanceof NotFoundException) {
+        this.sendMessageRejection(
+          live,
+          clientMessageId,
+          'conversation_forbidden',
+        );
+      } else {
+        this.logger.error(
+          `WebSocket message persistence failed: ${error instanceof Error ? error.message : 'unknown error'}`,
+        );
+        this.sendMessageRejection(
+          live,
+          clientMessageId,
+          'temporarily_unavailable',
+          true,
+        );
+      }
+    }
   }
 
   private async disconnected(live: LiveSocket) {
@@ -372,6 +453,12 @@ export class MessagingGatewayService implements OnModuleDestroy {
       { expiresAt: LessThan(new Date()) },
       { consumedAt: Not(IsNull()) },
     ]);
+    const messageCutoff = Date.now() - 60_000;
+    for (const [userId, events] of this.messageEventsByUser) {
+      const current = events.filter((at) => at > messageCutoff);
+      if (current.length) this.messageEventsByUser.set(userId, current);
+      else this.messageEventsByUser.delete(userId);
+    }
   }
 
   private dispatch(event: MessagingGatewayEvent) {
@@ -471,6 +558,24 @@ export class MessagingGatewayService implements OnModuleDestroy {
   private sendError(live: LiveSocket, code: string) {
     if (live.socket.readyState === WebSocket.OPEN) {
       live.socket.send(JSON.stringify({ type: 'gateway.error', code }));
+    }
+  }
+
+  private sendMessageRejection(
+    live: LiveSocket,
+    clientMessageId: string,
+    code: string,
+    retryable = false,
+  ) {
+    if (live.socket.readyState === WebSocket.OPEN) {
+      live.socket.send(
+        JSON.stringify({
+          type: 'message.rejected',
+          clientMessageId,
+          code,
+          retryable,
+        }),
+      );
     }
   }
 

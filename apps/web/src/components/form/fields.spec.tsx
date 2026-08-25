@@ -1,11 +1,12 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useState } from "react";
 import { FormProvider, useForm } from "react-hook-form";
 import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { isPhoneValid } from "../../lib/phone";
-import { TextField } from "./fields";
+import { SelectControl, TextField } from "./fields";
 import { PhoneField } from "./phone-field";
 
 const schema = z.object({ email: z.email("Enter a valid email") });
@@ -114,5 +115,34 @@ describe("form fields", () => {
 
     await user.click(screen.getByRole("button", { name: "Hide password" }));
     expect(field).toHaveAttribute("type", "password");
+  });
+
+  it("lets a standalone select change its value without a form", async () => {
+    const user = userEvent.setup();
+    function RangeControl() {
+      const [range, setRange] = useState("30d");
+      return (
+        <SelectControl
+          id="range"
+          label="Range"
+          ariaLabel="Dashboard date range"
+          value={range}
+          onValueChange={setRange}
+          options={[
+            { value: "7d", label: "Last 7 days" },
+            { value: "30d", label: "Last 30 days" },
+          ]}
+        />
+      );
+    }
+
+    render(<RangeControl />);
+    const control = screen.getByLabelText("Dashboard date range");
+    expect(control).toHaveTextContent("Last 30 days");
+
+    await user.click(control);
+    await user.click(screen.getByRole("option", { name: "Last 7 days" }));
+
+    expect(control).toHaveTextContent("Last 7 days");
   });
 });

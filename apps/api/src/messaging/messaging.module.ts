@@ -9,6 +9,7 @@ import {
   User,
 } from '../database/entities';
 import { MessagingController } from './messaging.controller';
+import { MessageCommandService } from './message-command.service';
 import { MessagingGatewayService } from './messaging-gateway.service';
 import { MessagingService } from './messaging.service';
 
@@ -24,7 +25,7 @@ import { MessagingService } from './messaging.service';
     ]),
   ],
   controllers: [MessagingController],
-  providers: [MessagingService, MessagingGatewayService],
+  providers: [MessagingService, MessageCommandService, MessagingGatewayService],
   exports: [MessagingService, MessagingGatewayService],
 })
 export class MessagingModule {}

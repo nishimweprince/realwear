@@ -3,6 +3,7 @@ import {
   useMutation,
   useQuery,
   useQueryClient,
+  type InfiniteData,
 } from "@tanstack/react-query";
 import {
   ArrowLeft,
@@ -21,7 +22,6 @@ import {
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { formatDistanceToNowStrict } from "date-fns";
 import { api, apiErrorMessage } from "../../api/client";
-import { PageHeader } from "../../components/layout/page-header";
 import { Badge } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
 import {
@@ -39,26 +39,28 @@ import type {
   CursorPage,
   MessageHistoryPage,
   MessagingDirectory,
+  OutboxMessage,
 } from "./messaging-types";
-
-interface OptimisticMessage {
-  clientMessageId: string;
-  body: string;
-  createdAt: string;
-  status: "sending" | "failed";
-  error?: string;
-}
 
 export function MessagesPage() {
   const user = useSessionStore((state) => state.user)!;
   const queryClient = useQueryClient();
-  const { status, onlineUserIds, typingUserIds, sendTyping } = useMessaging();
+  const {
+    status,
+    onlineUserIds,
+    typingUserIds,
+    sendTyping,
+    sendMessage,
+    retryMessage,
+    outboxMessages,
+    setActiveConversation,
+  } = useMessaging();
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const [composer, setComposer] = useState("");
-  const [optimistic, setOptimistic] = useState<OptimisticMessage[]>([]);
   const typingTimer = useRef<number | undefined>(undefined);
   const messageEnd = useRef<HTMLDivElement | null>(null);
+  const composerRef = useRef<HTMLTextAreaElement | null>(null);
 
   const conversations = useInfiniteQuery({
     queryKey: ["messaging", "conversations"],
@@ -107,6 +109,8 @@ export function MessagesPage() {
         )
       ).data,
     getNextPageParam: (page) => page.nextCursor ?? undefined,
+    staleTime: Number.POSITIVE_INFINITY,
+    refetchOnWindowFocus: false,
   });
   const serverMessages = useMemo(
     () =>
@@ -119,7 +123,7 @@ export function MessagesPage() {
         .sort((a, b) => a.createdAt.localeCompare(b.createdAt)),
     [history.data],
   );
-  const visibleOptimistic = optimistic.filter(
+  const visibleOptimistic = outboxMessages(selectedId ?? "").filter(
     (pending) =>
       !serverMessages.some(
         (message) => message.clientMessageId === pending.clientMessageId,
@@ -131,17 +135,45 @@ export function MessagesPage() {
   }, [selectedId, serverMessages.length, visibleOptimistic.length]);
 
   useEffect(() => {
+    setActiveConversation(selectedId);
+    return () => setActiveConversation(null);
+  }, [selectedId, setActiveConversation]);
+
+  useEffect(() => {
     const last = serverMessages.at(-1);
     if (!selectedId || !last || last.sender.id === user.id) return;
     void api
       .patch(`/messaging/conversations/${selectedId}/read`, {
         messageId: last.id,
       })
-      .then(() =>
-        queryClient.invalidateQueries({ queryKey: ["messaging", "unread"] }),
-      )
+      .then(() => {
+        const clearedUnread = selected?.unreadCount ?? 0;
+        queryClient.setQueryData<{ count: number }>(
+          ["messaging", "unread"],
+          (current) => ({
+            count: Math.max(0, (current?.count ?? 0) - clearedUnread),
+          }),
+        );
+        queryClient.setQueryData<InfiniteData<CursorPage<ConversationSummary>>>(
+          ["messaging", "conversations"],
+          (current) =>
+            current
+              ? {
+                  ...current,
+                  pages: current.pages.map((page) => ({
+                    ...page,
+                    data: page.data.map((conversation) =>
+                      conversation.id === selectedId
+                        ? { ...conversation, unreadCount: 0 }
+                        : conversation,
+                    ),
+                  })),
+                }
+              : current,
+        );
+      })
       .catch(() => undefined);
-  }, [queryClient, selectedId, serverMessages, user.id]);
+  }, [queryClient, selected?.unreadCount, selectedId, serverMessages, user.id]);
 
   useEffect(
     () => () => {
@@ -151,48 +183,15 @@ export function MessagesPage() {
     [selectedId, sendTyping],
   );
 
-  const sendMessage = useMutation({
-    mutationFn: async (pending: OptimisticMessage) =>
-      (
-        await api.post<ConversationMessage>(
-          `/messaging/conversations/${selectedId}/messages`,
-          { clientMessageId: pending.clientMessageId, body: pending.body },
-        )
-      ).data,
-    onSuccess: (_message, pending) => {
-      setOptimistic((current) =>
-        current.filter(
-          (entry) => entry.clientMessageId !== pending.clientMessageId,
-        ),
-      );
-      void queryClient.invalidateQueries({ queryKey: ["messaging"] });
-    },
-    onError: (error, pending) => {
-      setOptimistic((current) =>
-        current.map((entry) =>
-          entry.clientMessageId === pending.clientMessageId
-            ? { ...entry, status: "failed", error: apiErrorMessage(error) }
-            : entry,
-        ),
-      );
-    },
-  });
-
   function submitMessage(event: FormEvent) {
     event.preventDefault();
     const body = composer.trim();
     if (!body || !selectedId) return;
-    const pending: OptimisticMessage = {
-      clientMessageId: crypto.randomUUID(),
-      body,
-      createdAt: new Date().toISOString(),
-      status: "sending",
-    };
-    setOptimistic((current) => [...current, pending]);
+    sendMessage(selectedId, body);
     setComposer("");
+    if (composerRef.current) composerRef.current.style.height = "auto";
     sendTyping(selectedId, false);
     window.clearTimeout(typingTimer.current);
-    sendMessage.mutate(pending);
   }
 
   function composerChanged(value: string) {
@@ -206,56 +205,69 @@ export function MessagesPage() {
     );
   }
 
+  function resizeComposer(textarea: HTMLTextAreaElement) {
+    textarea.style.height = "auto";
+    textarea.style.height = `${Math.min(textarea.scrollHeight, 192)}px`;
+    textarea.style.overflowY = textarea.scrollHeight > 192 ? "auto" : "hidden";
+  }
+
   const typingNames = typingUserIds(selectedId ?? "")
     .map((id) => selected?.participants.find((person) => person.id === id))
     .filter(Boolean)
     .map((person) => person!.firstName);
 
   return (
-    <div className="space-y-5">
-      <PageHeader
-        eyebrow="Workspace signal"
-        title="Messages"
-        description="Persistent conversations with active people in this workspace."
-        actions={
-          user.permissions.includes("conversation.create") ? (
-            <NewConversationDialog
-              onCreated={(conversation) => {
-                setSelectedId(conversation.id);
-                void queryClient.invalidateQueries({
-                  queryKey: ["messaging", "conversations"],
-                });
-              }}
-            />
-          ) : undefined
-        }
-      />
-      <div className="messaging-frame grid min-h-[680px] overflow-hidden rounded-lg border border-[#c7d5de] bg-white shadow-[0_12px_36px_rgba(23,59,87,.06)] lg:grid-cols-[310px_minmax(0,1fr)] xl:grid-cols-[310px_minmax(0,1fr)_240px]">
+    <div className="h-full min-h-0">
+      <div className="messaging-frame grid h-full min-h-0 overflow-hidden rounded-lg border border-[#c7d5de] bg-white shadow-[0_12px_36px_rgba(23,59,87,.06)] lg:grid-cols-[310px_minmax(0,1fr)] xl:grid-cols-[310px_minmax(0,1fr)_240px]">
         <section
           className={cn(
-            "border-r border-[#d7e1e8] bg-[#f9fbfc]",
+            "min-h-0 grid-rows-[auto_minmax(0,1fr)] border-r border-[#d7e1e8] bg-[#f9fbfc]",
             selectedId && "hidden lg:block",
+            !selectedId && "grid",
+            selectedId && "lg:grid",
           )}
           aria-label="Conversations"
         >
           <div className="border-b border-[#d7e1e8] p-4">
             <div className="flex items-center justify-between gap-3">
-              <p className="equipment-label text-[#667987]">Signal queue</p>
+              <div>
+                <p className="equipment-label text-[#667987]">
+                  Workspace signal
+                </p>
+                <h1 className="mt-1 text-xl font-medium text-[#173b57]">
+                  Messages
+                </h1>
+              </div>
+              {user.permissions.includes("conversation.create") ? (
+                <NewConversationDialog
+                  compact
+                  onCreated={(conversation) => {
+                    setSelectedId(conversation.id);
+                    void queryClient.invalidateQueries({
+                      queryKey: ["messaging", "conversations"],
+                    });
+                  }}
+                />
+              ) : (
+                <ConnectionState status={status} />
+              )}
+            </div>
+            <div className="mt-3 flex items-center gap-2">
+              <label className="relative min-w-0 flex-1">
+                <Search
+                  size={15}
+                  className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[#7b8f9e]"
+                />
+                <span className="sr-only">Search conversations</span>
+                <input
+                  value={search}
+                  onChange={(event) => setSearch(event.target.value)}
+                  placeholder="Find a conversation"
+                  className={cn(controlClass, "pl-9")}
+                />
+              </label>
               <ConnectionState status={status} />
             </div>
-            <label className="relative mt-3 block">
-              <Search
-                size={15}
-                className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[#7b8f9e]"
-              />
-              <span className="sr-only">Search conversations</span>
-              <input
-                value={search}
-                onChange={(event) => setSearch(event.target.value)}
-                placeholder="Find a conversation"
-                className={cn(controlClass, "pl-9")}
-              />
-            </label>
           </div>
           {conversations.isPending ? (
             <ListState icon={LoaderCircle} label="Loading conversations" spin />
@@ -266,7 +278,7 @@ export function MessagesPage() {
               action={() => void conversations.refetch()}
             />
           ) : filteredConversations.length ? (
-            <div className="max-h-[610px] overflow-y-auto">
+            <div className="min-h-0 overflow-y-auto">
               {filteredConversations.map((conversation) => (
                 <ConversationRow
                   key={conversation.id}
@@ -274,10 +286,7 @@ export function MessagesPage() {
                   selected={conversation.id === selectedId}
                   currentUserId={user.id}
                   onlineUserIds={onlineUserIds}
-                  onSelect={() => {
-                    setSelectedId(conversation.id);
-                    setOptimistic([]);
-                  }}
+                  onSelect={() => setSelectedId(conversation.id)}
                 />
               ))}
               {conversations.hasNextPage && (
@@ -304,7 +313,7 @@ export function MessagesPage() {
 
         <section
           className={cn(
-            "min-w-0 grid-rows-[auto_minmax(0,1fr)_auto]",
+            "min-h-0 min-w-0 grid-rows-[auto_minmax(0,1fr)_auto]",
             selectedId ? "grid" : "hidden lg:grid",
           )}
           aria-label="Active conversation"
@@ -382,16 +391,7 @@ export function MessagesPage() {
                       <OptimisticBubble
                         key={message.clientMessageId}
                         message={message}
-                        onRetry={() => {
-                          setOptimistic((current) =>
-                            current.map((entry) =>
-                              entry.clientMessageId === message.clientMessageId
-                                ? { ...entry, status: "sending" }
-                                : entry,
-                            ),
-                          );
-                          sendMessage.mutate({ ...message, status: "sending" });
-                        }}
+                        onRetry={() => retryMessage(message.clientMessageId)}
                       />
                     ))}
                     <div ref={messageEnd} />
@@ -412,42 +412,57 @@ export function MessagesPage() {
                 )}
               </div>
               <footer className="border-t border-[#d7e1e8] bg-white p-3 sm:p-4">
-                <div
-                  className="h-5 text-[11px] text-[#4f8795]"
-                  aria-live="polite"
-                >
-                  {typingNames.length
-                    ? `${typingNames.join(", ")} ${typingNames.length === 1 ? "is" : "are"} typing…`
-                    : status !== "connected"
-                      ? "Messages will send when the connection is available."
-                      : ""}
+                <div className="mb-2 flex min-h-4 items-center justify-between gap-3 text-[11px]">
+                  <span className="text-[#4f8795]" aria-live="polite">
+                    {typingNames.length
+                      ? `${typingNames.join(", ")} ${typingNames.length === 1 ? "is" : "are"} typing…`
+                      : status !== "connected"
+                        ? "Queued messages will send when the signal is live."
+                        : "Live delivery is connected."}
+                  </span>
+                  <span className="hidden shrink-0 text-[#7b8f9e] sm:inline">
+                    Ctrl/⌘ + Enter to send
+                  </span>
                 </div>
-                <form onSubmit={submitMessage} className="flex items-end gap-2">
-                  <label className="flex-1">
+                <form
+                  onSubmit={submitMessage}
+                  className="grid grid-cols-[minmax(0,1fr)_auto] items-end gap-2"
+                >
+                  <label className="flex items-end">
                     <span className="sr-only">Message {selected.title}</span>
                     <textarea
+                      ref={composerRef}
                       value={composer}
-                      onChange={(event) => composerChanged(event.target.value)}
+                      onChange={(event) => {
+                        composerChanged(event.target.value);
+                        resizeComposer(event.currentTarget);
+                      }}
                       onKeyDown={(event) => {
-                        if (event.key === "Enter" && !event.shiftKey) {
+                        if (
+                          event.key === "Enter" &&
+                          (event.ctrlKey || event.metaKey)
+                        ) {
                           event.preventDefault();
                           event.currentTarget.form?.requestSubmit();
                         }
                       }}
-                      rows={1}
+                      rows={3}
                       maxLength={4000}
-                      placeholder="Write a message"
+                      placeholder="Write a detailed message"
                       className={cn(
                         controlClass,
-                        "max-h-32 min-h-10 resize-none py-2.5",
+                        "max-h-48 min-h-[76px] resize-none overflow-y-hidden py-2.5 leading-5",
                       )}
                     />
                   </label>
                   <Button
                     type="submit"
                     size="icon"
-                    className="size-10"
-                    disabled={!composer.trim()}
+                    className="size-11 self-end"
+                    disabled={
+                      !composer.trim() ||
+                      !user.permissions.includes("message.send")
+                    }
                     aria-label="Send message"
                   >
                     <Send size={17} />
@@ -509,8 +524,10 @@ export function MessagesPage() {
 
 function NewConversationDialog({
   onCreated,
+  compact = false,
 }: {
   onCreated: (conversation: ConversationSummary) => void;
+  compact?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const [type, setType] = useState<"direct" | "group">("direct");
@@ -550,9 +567,12 @@ function NewConversationDialog({
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
-        <Button>
+        <Button
+          size={compact ? "icon" : "md"}
+          aria-label={compact ? "New conversation" : undefined}
+        >
           <MessageSquarePlus size={16} />
-          New conversation
+          {!compact && "New conversation"}
         </Button>
       </DialogTrigger>
       <DialogContent
@@ -814,7 +834,7 @@ function OptimisticBubble({
   message,
   onRetry,
 }: {
-  message: OptimisticMessage;
+  message: OutboxMessage;
   onRetry: () => void;
 }) {
   return (
@@ -825,13 +845,15 @@ function OptimisticBubble({
             "rounded-xl rounded-br-sm border px-3.5 py-2.5 text-left text-[13px] leading-5",
             message.status === "failed"
               ? "border-[#d6a9a9] bg-[#fbf1f1] text-[#874343]"
-              : "border-[#8caec5] bg-[#5a8dac] text-white opacity-80",
+              : message.status === "queued"
+                ? "border-[#b8c8d3] bg-[#eaf2f7] text-[#435d70]"
+                : "border-[#8caec5] bg-[#5a8dac] text-white opacity-80",
           )}
         >
           <p className="whitespace-pre-wrap break-words">{message.body}</p>
         </div>
         <div className="mt-1 flex items-center justify-end gap-1 text-[10px] text-[#7b8f9e]">
-          {message.status === "failed" ? (
+          {message.status === "failed" && message.retryable !== false ? (
             <button
               type="button"
               onClick={onRetry}
@@ -839,6 +861,12 @@ function OptimisticBubble({
             >
               <RefreshCw size={11} /> Retry
             </button>
+          ) : message.status === "failed" ? (
+            <span>{message.error ?? "Not delivered"}</span>
+          ) : message.status === "queued" ? (
+            <>
+              <SignalZero size={11} /> Queued
+            </>
           ) : (
             <>
               <LoaderCircle size={11} className="animate-spin" /> Sending

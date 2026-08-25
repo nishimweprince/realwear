@@ -1,6 +1,5 @@
 import {
   BadRequestException,
-  ConflictException,
   ForbiddenException,
   Injectable,
   NotFoundException,
@@ -23,6 +22,7 @@ import {
   MessagingCursorQueryDto,
   SendMessageDto,
 } from './dto/messaging.dto';
+import { MessageCommandService } from './message-command.service';
 import { MessagingGatewayService } from './messaging-gateway.service';
 
 type CursorValue = { at: string; id: string };
@@ -46,6 +46,7 @@ export class MessagingService {
     @InjectRepository(ContactGroup)
     private readonly contactGroups: Repository<ContactGroup>,
     private readonly dataSource: DataSource,
+    private readonly messageCommands: MessageCommandService,
     private readonly gateway: MessagingGatewayService,
   ) {}
 
@@ -397,62 +398,16 @@ export class MessagingService {
     conversationId: string,
     input: SendMessageDto,
   ) {
-    await this.requireMembership(user, conversationId);
-    const existing = await this.messages.findOne({
-      where: {
-        organizationId: user.organizationId,
-        senderUserId: user.id,
-        clientMessageId: input.clientMessageId,
-      },
-      relations: { sender: true },
-    });
-    if (existing) return this.presentMessage(existing, []);
-
-    let message: Message;
-    try {
-      message = await this.dataSource.transaction(async (manager) => {
-        const saved = await manager.getRepository(Message).save({
-          organizationId: user.organizationId,
-          conversationId,
-          senderUserId: user.id,
-          clientMessageId: input.clientMessageId,
-          body: input.body.trim(),
-        });
-        await manager
-          .getRepository(Conversation)
-          .update(
-            { id: conversationId, organizationId: user.organizationId },
-            { lastMessageAt: saved.createdAt },
-          );
-        return saved;
-      });
-    } catch (error) {
-      if (!this.isUniqueViolation(error)) throw error;
-      const duplicate = await this.messages.findOne({
-        where: {
-          organizationId: user.organizationId,
-          senderUserId: user.id,
-          clientMessageId: input.clientMessageId,
-        },
-        relations: { sender: true },
-      });
-      if (!duplicate)
-        throw new ConflictException('Message could not be reconciled');
-      return this.presentMessage(duplicate, []);
+    const result = await this.messageCommands.send(user, conversationId, input);
+    if (result.created) {
+      await this.gateway.publishConversationEvent(
+        user.organizationId,
+        result.recipientUserIds,
+        'message.created',
+        { conversationId, message: result.message },
+      );
     }
-    message.sender = await this.users.findOneByOrFail({ id: user.id });
-    const recipients = await this.conversationMemberIds(
-      user.organizationId,
-      conversationId,
-    );
-    const presented = this.presentMessage(message, []);
-    await this.gateway.publishConversationEvent(
-      user.organizationId,
-      recipients,
-      'message.created',
-      { conversationId, message: presented },
-    );
-    return presented;
+    return result.message;
   }
 
   async markRead(

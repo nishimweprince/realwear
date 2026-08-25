@@ -348,6 +348,36 @@ describe('Consultation platform vertical slice (e2e)', () => {
     expect(northSocket.ready.type).toBe('connection.ready');
     await expectMessagingGatewayRejected(northTicket.body.ticket);
 
+    const offlineClientMessageId = randomUUID();
+    const offlineAcknowledgement = nextMessagingMessage(northSocket.socket);
+    northSocket.socket.send(
+      JSON.stringify({
+        type: 'message.send',
+        conversationId: direct.body.id,
+        clientMessageId: offlineClientMessageId,
+        body: 'Committed while the recipient is offline',
+      }),
+    );
+    const offlineMessage = await offlineAcknowledgement;
+    expect(offlineMessage).toEqual(
+      expect.objectContaining({
+        type: 'message.created',
+        message: expect.objectContaining({
+          clientMessageId: offlineClientMessageId,
+        }),
+      }),
+    );
+    const offlineHistory = await authenticated(operator)
+      .get(
+        `/api/v1/messaging/conversations/${direct.body.id}/messages?limit=10`,
+      )
+      .expect(200);
+    expect(offlineHistory.body.data).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ clientMessageId: offlineClientMessageId }),
+      ]),
+    );
+
     const presence = nextMessagingMessage(northSocket.socket);
     const operatorTicket = await authenticated(operator)
       .post('/api/v1/messaging/gateway-ticket')
@@ -379,22 +409,55 @@ describe('Consultation platform vertical slice (e2e)', () => {
     );
 
     const delivered = nextMessagingMessage(operatorSocket.socket);
-    const sent = await authenticated(northstar)
-      .post(`/api/v1/messaging/conversations/${direct.body.id}/messages`)
-      .send({ clientMessageId: randomUUID(), body: 'WebSocket delivery check' })
-      .expect(201);
+    const acknowledged = nextMessagingMessage(northSocket.socket);
+    const clientMessageId = randomUUID();
+    northSocket.socket.send(
+      JSON.stringify({
+        type: 'message.send',
+        conversationId: direct.body.id,
+        clientMessageId,
+        body: 'WebSocket delivery check',
+      }),
+    );
+    const sent = (await acknowledged) as {
+      type: string;
+      message: { id: string; clientMessageId: string };
+    };
+    expect(sent).toEqual(
+      expect.objectContaining({
+        type: 'message.created',
+        conversationId: direct.body.id,
+        message: expect.objectContaining({ clientMessageId }),
+      }),
+    );
     expect(await delivered).toEqual(
       expect.objectContaining({
         type: 'message.created',
         conversationId: direct.body.id,
-        message: expect.objectContaining({ id: sent.body.id }),
+        message: expect.objectContaining({ id: sent.message.id }),
+      }),
+    );
+
+    const duplicateAcknowledgement = nextMessagingMessage(northSocket.socket);
+    northSocket.socket.send(
+      JSON.stringify({
+        type: 'message.send',
+        conversationId: direct.body.id,
+        clientMessageId,
+        body: 'WebSocket delivery check',
+      }),
+    );
+    expect(await duplicateAcknowledgement).toEqual(
+      expect.objectContaining({
+        type: 'message.created',
+        message: expect.objectContaining({ id: sent.message.id }),
       }),
     );
 
     const receipt = nextMessagingMessage(northSocket.socket);
     await authenticated(operator)
       .patch(`/api/v1/messaging/conversations/${direct.body.id}/read`)
-      .send({ messageId: sent.body.id })
+      .send({ messageId: sent.message.id })
       .expect(200);
     expect(await receipt).toEqual(
       expect.objectContaining({
@@ -422,6 +485,45 @@ describe('Consultation platform vertical slice (e2e)', () => {
       }),
     );
 
+    const invalidMessage = nextMessagingMessage(northSocket.socket);
+    northSocket.socket.send(
+      JSON.stringify({
+        type: 'message.send',
+        conversationId: direct.body.id,
+        clientMessageId: 'not-a-uuid',
+        body: '',
+      }),
+    );
+    expect(await invalidMessage).toEqual(
+      expect.objectContaining({
+        type: 'message.rejected',
+        clientMessageId: 'not-a-uuid',
+        code: 'invalid_message',
+        retryable: false,
+      }),
+    );
+
+    const viewerTicket = await authenticated(viewer)
+      .post('/api/v1/messaging/gateway-ticket')
+      .expect(201);
+    const viewerSocket = await openMessagingGateway(viewerTicket.body.ticket);
+    const sendForbidden = nextMessagingMessage(viewerSocket.socket);
+    viewerSocket.socket.send(
+      JSON.stringify({
+        type: 'message.send',
+        conversationId: direct.body.id,
+        clientMessageId: randomUUID(),
+        body: 'Attempt over WebSocket',
+      }),
+    );
+    expect(await sendForbidden).toEqual(
+      expect.objectContaining({
+        type: 'message.rejected',
+        code: 'send_forbidden',
+        retryable: false,
+      }),
+    );
+
     await closeGateway(operatorSocket.socket);
     const missed = await authenticated(northstar)
       .post(`/api/v1/messaging/conversations/${direct.body.id}/messages`)
@@ -444,6 +546,7 @@ describe('Consultation platform vertical slice (e2e)', () => {
       closeGateway(northSocket.socket),
       closeGateway(reconnected.socket),
       closeGateway(summitSocket.socket),
+      closeGateway(viewerSocket.socket),
     ]);
   });
 

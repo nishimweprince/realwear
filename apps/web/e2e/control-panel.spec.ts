@@ -110,9 +110,11 @@ test("organization overview exposes responsive, accessible operational charts", 
       response.url().includes("range=7d") &&
       response.ok(),
   );
-  await page.getByLabel("Dashboard date range").selectOption("7d");
+  const range = page.getByLabel("Dashboard date range");
+  await range.click();
+  await page.getByRole("option", { name: "Last 7 days" }).click();
   await sevenDaySummary;
-  await expect(page.getByLabel("Dashboard date range")).toHaveValue("7d");
+  await expect(range).toContainText("Last 7 days");
   await expect(
     page.getByRole("img", {
       name: "Consultations started, completed, and failed over time",
@@ -145,6 +147,17 @@ test("two workspace users exchange persistent real-time messages", async ({
   const operator = await operatorContext.newPage();
   const body = `Live staging update ${Date.now()}`;
   const reply = `Acknowledged ${Date.now()}`;
+  const restMessageSends: string[] = [];
+  for (const page of [admin, operator]) {
+    page.on("request", (request) => {
+      if (
+        request.method() === "POST" &&
+        /\/messaging\/conversations\/[^/]+\/messages$/.test(request.url())
+      ) {
+        restMessageSends.push(request.url());
+      }
+    });
+  }
 
   try {
     await Promise.all([
@@ -181,7 +194,12 @@ test("two workspace users exchange persistent real-time messages", async ({
       .first()
       .click();
 
-    await admin.getByLabel("Message Jordan Lee").fill(body);
+    const adminComposer = admin.getByLabel("Message Jordan Lee");
+    await expect(adminComposer).toHaveAttribute("rows", "3");
+    await adminComposer.fill("First line");
+    await adminComposer.press("Enter");
+    await expect(adminComposer).toHaveValue("First line\n");
+    await adminComposer.fill(body);
     await expect(operator.getByText("Avery is typing…")).toBeVisible();
     await admin.getByRole("button", { name: "Send message" }).click();
     await expect(
@@ -200,6 +218,30 @@ test("two workspace users exchange persistent real-time messages", async ({
     await expect(admin.getByLabel("Read").last()).toBeVisible({
       timeout: 10_000,
     });
+    expect(restMessageSends).toEqual([]);
+    expect(
+      await admin.evaluate(() => ({
+        viewport: window.innerHeight,
+        page: Math.max(
+          document.documentElement.scrollHeight,
+          document.body.scrollHeight,
+        ),
+      })),
+    ).toEqual(
+      expect.objectContaining({
+        viewport: expect.any(Number),
+        page: expect.any(Number),
+      }),
+    );
+    expect(
+      await admin.evaluate(
+        () =>
+          Math.max(
+            document.documentElement.scrollHeight,
+            document.body.scrollHeight,
+          ) <= window.innerHeight,
+      ),
+    ).toBe(true);
     await admin.screenshot({
       path: "../../screenshots/phase-5-messaging-desktop.png",
       fullPage: true,
@@ -207,10 +249,80 @@ test("two workspace users exchange persistent real-time messages", async ({
 
     await admin.setViewportSize({ width: 390, height: 844 });
     await expect(admin.getByLabel("Back to conversations")).toBeVisible();
+    expect(
+      await admin.evaluate(
+        () =>
+          Math.max(
+            document.documentElement.scrollHeight,
+            document.body.scrollHeight,
+          ) <= window.innerHeight,
+      ),
+    ).toBe(true);
     await admin.screenshot({
       path: "../../screenshots/phase-5-messaging-mobile.png",
       fullPage: true,
     });
+  } finally {
+    await operatorContext.close();
+  }
+});
+
+test("an offline workspace user receives a durable message after signing in", async ({
+  browser,
+  page: admin,
+}) => {
+  const body = `Offline delivery ${Date.now()}`;
+  const restMessageSends: string[] = [];
+  admin.on("request", (request) => {
+    if (
+      request.method() === "POST" &&
+      /\/messaging\/conversations\/[^/]+\/messages$/.test(request.url())
+    ) {
+      restMessageSends.push(request.url());
+    }
+  });
+
+  await signIn(admin);
+  await admin
+    .getByRole("navigation", { name: "Primary navigation" })
+    .getByRole("link", { name: /^Messages/ })
+    .click();
+  await expect(admin.getByText("Messaging connected").first()).toBeAttached();
+  await admin
+    .getByRole("button", { name: /Jordan Lee/ })
+    .first()
+    .click();
+  await admin.getByLabel("Message Jordan Lee").fill(body);
+  await admin.getByRole("button", { name: "Send message" }).click();
+  await expect(
+    admin
+      .getByRole("log", { name: "Messages in Jordan Lee" })
+      .getByText(body, { exact: true }),
+  ).toBeVisible();
+  expect(restMessageSends).toEqual([]);
+
+  const operatorContext = await browser.newContext({
+    baseURL: "http://127.0.0.1:5174",
+  });
+  const operator = await operatorContext.newPage();
+  try {
+    await signIn(operator, "operator@northstar.example");
+    await operator
+      .getByRole("navigation", { name: "Primary navigation" })
+      .getByRole("link", { name: /^Messages/ })
+      .click();
+    await expect(
+      operator.getByText("Messaging connected").first(),
+    ).toBeAttached();
+    await operator
+      .getByRole("button", { name: /Avery Morgan/ })
+      .first()
+      .click();
+    await expect(
+      operator
+        .getByRole("log", { name: "Messages in Avery Morgan" })
+        .getByText(body, { exact: true }),
+    ).toBeVisible();
   } finally {
     await operatorContext.close();
   }

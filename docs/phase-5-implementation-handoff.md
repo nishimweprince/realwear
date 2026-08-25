@@ -15,6 +15,8 @@
 
 `MESSAGING_HEARTBEAT_INTERVAL_SECONDS` defaults to `25`, `MESSAGING_PRESENCE_TTL_SECONDS` to `75`, and `MESSAGING_SOCKET_TICKET_TTL_SECONDS` to `60`. Production requires a valid `REDIS_URL`; local/test mode can use one process without Redis. No raw websocket ticket is stored or logged.
 
+The tenant web client sends live message commands over `/messaging-gateway`; the REST message POST remains a compatibility surface rather than the browser fallback. Initial thread history and authenticated-session reconciliation remain REST reads, ensuring messages committed while a recipient was offline appear after login. The unsent outbox is intentionally memory-only, so reconnects retry idempotently during the current page session without persisting message bodies to browser storage.
+
 ## Schema rollout
 
 This repository uses TypeORM entity metadata rather than migrations. Stop writers, back up PostgreSQL, run `npm run db:schema:log` against an owned clone, review the conversation/participant/message/ticket tables and indexes, then explicitly run `npm run db:schema:sync`. Production runtime synchronization remains disabled. Run `npm run db:seed` afterward only where demo data is appropriate.
