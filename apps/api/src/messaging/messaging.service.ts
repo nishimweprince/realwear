@@ -60,22 +60,22 @@ export class MessagingService {
         )
         .select([
           'user.id AS id',
-          'user."firstName" AS "firstName"',
-          'user."lastName" AS "lastName"',
+          '"user"."firstName" AS "firstName"',
+          '"user"."lastName" AS "lastName"',
           'user.email AS email',
           'user.status AS status',
           'contact.id AS "contactId"',
           'contact."displayName" AS "contactDisplayName"',
         ])
-        .where('user."organizationId" = :organizationId', {
+        .where('"user"."organizationId" = :organizationId', {
           organizationId: user.organizationId,
         })
         .andWhere('user.status IN (:...statuses)', {
           statuses: MESSAGEABLE_STATUSES,
         })
-        .andWhere('user."deletedAt" IS NULL')
-        .orderBy('user."firstName"', 'ASC')
-        .addOrderBy('user."lastName"', 'ASC')
+        .andWhere('"user"."deletedAt" IS NULL')
+        .orderBy('"user"."firstName"', 'ASC')
+        .addOrderBy('"user"."lastName"', 'ASC')
         .getRawMany<{
           id: string;
           firstName: string;
