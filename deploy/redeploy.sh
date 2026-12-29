@@ -22,6 +22,17 @@
 #                                       from deploy/backups/ yourself if the
 #                                       commit you're rolling back past also
 #                                       changed the schema.
+#   deploy/redeploy.sh --domain HOST    Public host name to verify against
+#                                       (default realwear.nishimweprince.dev)
+#   deploy/redeploy.sh --nginx-site NAME
+#                                       Nginx site name under sites-available;
+#                                       its source is deploy/nginx-NAME.conf
+#                                       (default: same as the domain)
+#
+# The domain and site can also come from FIELDLINE_DOMAIN and
+# FIELDLINE_NGINX_SITE, either exported or set in the untracked, server-local
+# deploy/redeploy.env. Flags win over the environment, which wins over that
+# file.
 #
 # Requires passwordless sudo for docker (or run this whole script as a user
 # already in the docker group).
@@ -31,15 +42,21 @@ set -euo pipefail
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 COMPOSE_FILE="deploy/compose.production.yaml"
 PROJECT_NAME="fieldline"
-DOMAIN="https://realwear.nishimweprince.dev"
-PLATFORM_URL="$DOMAIN/platform/login"
+DEFAULT_DOMAIN_HOST="realwear.nishimweprince.dev"
 DB_USER="consultation"
 DB_NAME="consultation"
 LOCK_FILE="$REPO_ROOT/deploy/.redeploy.lock"
-NGINX_SITE_NAME="realwear.nishimweprince.dev"
-NGINX_SITE_SOURCE="$REPO_ROOT/deploy/nginx-realwear.nishimweprince.dev.conf"
-NGINX_SITE_AVAILABLE="/etc/nginx/sites-available/$NGINX_SITE_NAME"
-NGINX_SITE_ENABLED="/etc/nginx/sites-enabled/$NGINX_SITE_NAME"
+SETTINGS_FILE="$REPO_ROOT/deploy/redeploy.env"
+
+# Server-local settings must not override values exported by the caller.
+ENV_DOMAIN="${FIELDLINE_DOMAIN:-}"
+ENV_NGINX_SITE="${FIELDLINE_NGINX_SITE:-}"
+if [ -f "$SETTINGS_FILE" ]; then
+  # shellcheck disable=SC1090
+  . "$SETTINGS_FILE"
+fi
+DOMAIN_HOST="${ENV_DOMAIN:-${FIELDLINE_DOMAIN:-$DEFAULT_DOMAIN_HOST}}"
+NGINX_SITE_NAME="${ENV_NGINX_SITE:-${FIELDLINE_NGINX_SITE:-}}"
 
 SKIP_CHECKS=0
 DRY_RUN=0
@@ -51,19 +68,48 @@ while [ $# -gt 0 ]; do
     --skip-checks) SKIP_CHECKS=1 ;;
     --dry-run) DRY_RUN=1 ;;
     --allow-destructive-schema) ALLOW_DESTRUCTIVE=1 ;;
+    --domain)
+      DOMAIN_HOST="${2:-}"
+      [ -n "$DOMAIN_HOST" ] || { echo "--domain requires a host name" >&2; exit 1; }
+      shift
+      ;;
+    --nginx-site)
+      NGINX_SITE_NAME="${2:-}"
+      [ -n "$NGINX_SITE_NAME" ] || { echo "--nginx-site requires a site name" >&2; exit 1; }
+      shift
+      ;;
     --rollback)
       ROLLBACK_SHA="${2:-}"
       [ -n "$ROLLBACK_SHA" ] || { echo "--rollback requires a commit SHA" >&2; exit 1; }
       shift
       ;;
     -h|--help)
-      sed -n '2,26p' "${BASH_SOURCE[0]}"
+      sed -n '2,37p' "${BASH_SOURCE[0]}"
       exit 0
       ;;
     *) echo "Unknown argument: $1" >&2; exit 1 ;;
   esac
   shift
 done
+
+# Accept a bare host or a full URL for the domain.
+DOMAIN_HOST="${DOMAIN_HOST#http://}"
+DOMAIN_HOST="${DOMAIN_HOST#https://}"
+DOMAIN_HOST="${DOMAIN_HOST%%/*}"
+NGINX_SITE_NAME="${NGINX_SITE_NAME:-$DOMAIN_HOST}"
+for value in "$DOMAIN_HOST" "$NGINX_SITE_NAME"; do
+  case "$value" in
+    ""|*[!A-Za-z0-9.-]*)
+      echo "Invalid domain or nginx site name: '$value'" >&2
+      exit 1
+      ;;
+  esac
+done
+DOMAIN="https://$DOMAIN_HOST"
+PLATFORM_URL="$DOMAIN/platform/login"
+NGINX_SITE_SOURCE="$REPO_ROOT/deploy/nginx-$NGINX_SITE_NAME.conf"
+NGINX_SITE_AVAILABLE="/etc/nginx/sites-available/$NGINX_SITE_NAME"
+NGINX_SITE_ENABLED="/etc/nginx/sites-enabled/$NGINX_SITE_NAME"
 
 cd "$REPO_ROOT"
 exec 9>"$LOCK_FILE"
@@ -141,6 +187,12 @@ if [ -n "$ROLLBACK_SHA" ]; then
 fi
 
 # ---------------------------------------------------------------------------
+log "Target: $DOMAIN (nginx site $NGINX_SITE_NAME)"
+[ -f "$NGINX_SITE_SOURCE" ] || {
+  echo "Missing nginx site configuration: $NGINX_SITE_SOURCE" >&2
+  exit 1
+}
+
 log "Checking working tree"
 DIRTY_APP_FILES="$(git status --porcelain --untracked-files=all | grep -vE '^.. ([.]gitignore|apps/web/nginx[.]conf|deploy/redeploy[.]sh|deploy/nginx-realwear[.]nishimweprince[.]dev[.]conf)$' || true)"
 if [ -n "$DIRTY_APP_FILES" ]; then
